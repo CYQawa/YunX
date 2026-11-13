@@ -206,4 +206,7 @@
     <!-- Paramètres : dossier des téléchargements par lot -->
     <string name="dl_separator"> · </string>
     <string name="dl_unknown_progress">…</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="dl_tile_label">YunX Téléchargement</string>
 </resources>
