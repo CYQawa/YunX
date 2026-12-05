@@ -139,6 +139,9 @@ object StarSeaApi {
             413 -> AppStrings.get(R.string.e2_starsea_too_long)
             429 -> AppStrings.get(R.string.e2_starsea_rate_limited)
             404 -> AppStrings.get(R.string.e2_starsea_unavailable)
+            // 5xx 是上游服务异常（如 issue #271 的 502），不是口令本身有问题：
+            // 直接展示 HTTP 码对用户没有意义，统一提示稍后重试。
+            in 500..599 -> AppStrings.get(R.string.e2_kouling_service_unavailable)
             else -> AppStrings.get(R.string.e2_starsea_http_failed, code)
         }
     }

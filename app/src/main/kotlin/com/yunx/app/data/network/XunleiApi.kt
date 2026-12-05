@@ -1217,7 +1217,16 @@ class XunleiApi(
             .build()
         client.newCall(request).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IllegalStateException(AppStrings.get(R.string.e2_xunlei_kouling_http_failed, resp.code))
+            if (!resp.isSuccessful) {
+                // 5xx 是迅雷侧服务异常（issue #271 的 502），不是口令无效；给可操作的提示而不是 HTTP 码
+                throw IllegalStateException(
+                    if (resp.code in 500..599) {
+                        AppStrings.get(R.string.e2_kouling_service_unavailable)
+                    } else {
+                        AppStrings.get(R.string.e2_xunlei_kouling_http_failed, resp.code)
+                    }
+                )
+            }
             val json = runCatching { JSONObject(body) }.getOrNull()
                 ?: throw IllegalStateException(AppStrings.get(R.string.e2_xunlei_kouling_bad_response))
             val type = json.optJSONObject("ext")?.optString("kouling_type").orEmpty()
