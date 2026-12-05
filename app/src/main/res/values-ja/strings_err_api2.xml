@@ -11,6 +11,7 @@
     <string name="e2_starsea_too_long">コマンドが長すぎます</string>
     <string name="e2_starsea_rate_limited">コマンド解析サービスが制限中です。しばらくしてから再試行してください</string>
     <string name="e2_starsea_unavailable">コマンド解析サービスのアドレスが利用できません</string>
+    <string name="e2_kouling_service_unavailable">コマンドサービスが一時的に利用できません。しばらくしてから再試行してください</string>
     <string name="e2_starsea_http_failed">コマンド解析に失敗しました（HTTP %1$d）</string>
 
     <!-- 123 クラウドドライブのログイン -->
