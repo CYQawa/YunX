@@ -339,9 +339,9 @@ fun DownloadScreen(
     // 删除全部任务二次确认（可选同时删除本地文件）
     if (showDeleteAllConfirm) {
         var deleteAllLocal by remember { mutableStateOf(false) }
-        val hasCompletedFile = tasks.any {
-            it.status == DownloadTaskEntity.STATUS_COMPLETED && it.savePath.isNotBlank()
-        }
+        // 只要库里记着已保存的文件路径就给「同时删除」选项：历史上「完成瞬间被暂停」
+        // 会把任务写成 PAUSED，此时文件已在下载目录里，旧的 COMPLETED 判断会让它删不掉（issue #245）
+        val hasCompletedFile = tasks.any { it.savePath.isNotBlank() }
         AlertDialog(
             onDismissRequest = { showDeleteAllConfirm = false },
             title = { Text(stringResource(R.string.dl_delete_all_title)) },
@@ -469,7 +469,8 @@ private fun DeleteConfirmDialog(
     onConfirm: (deleteLocal: Boolean) -> Unit
 ) {
     var deleteLocal by remember { mutableStateOf(false) }
-    val hasLocalFile = task.status == DownloadTaskEntity.STATUS_COMPLETED && task.savePath.isNotBlank()
+    // 同上：PAUSED/FAILED 但库里已有 savePath 的遗留任务也要能连带删掉已保存的文件
+    val hasLocalFile = task.savePath.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
