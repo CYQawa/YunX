@@ -37,6 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 百度网盘分享解析数据（xpan/share list 响应）。
@@ -56,13 +57,62 @@ data class BaiduTransferResult(
     val path: String
 )
 
+/** locatedownload 返回的一条 CDN/HTTP 候选。 */
+data class BaiduCdnUrl(
+    val url: String,
+    val rank: Int,
+    val encrypt: Int
+)
+
+/** locatedownload 的完整响应。 */
+data class BaiduLocatedownloadInfo(
+    /** 客户端发起 locatedownload 时使用的 Unix 秒（TPDATA 字段 16）。 */
+    val localTime: Long,
+    /** locatedownload 服务端返回的 Unix 秒（TPDATA 字段 17）。 */
+    val timestamp: Long,
+    val urls: List<BaiduCdnUrl>,
+    val encryptKey: BaiduEncryptKey?,
+    val encryptKeyList: List<BaiduEncryptKey>,
+    val sl: Long,
+    val fsl: Long,
+    val maxContinuousFailure: Int,
+    val bakRankSliceNum: Int,
+    /**
+     * 本次签名用的 uid（`gettemplatevariable` 的 uk）。
+     *
+     * 可能为 null：`/api/report/user` 或 `gettemplatevariable` 被风控/改版时，locatedownload
+     * 仍会用抓包常量兜底完成签名，保证 CDN 模式可用；P2P 需要 uid，此时回退 CDN。
+     */
+    val uid: String? = null
+) {
+    /**
+     * 明文 CDN 候选：HTTP Range 可以直接写盘，不需要在下载器里再做一层 AES 解密。
+     * 只接受 https：应用禁止全局明文，http CDN 即使返回也会被系统直接拦下。
+     */
+    fun bestPlainCdnUrl(): String? {
+        return urls.asSequence()
+            .filter { it.encrypt == 0 && it.url.startsWith("https://", ignoreCase = true) }
+            .sortedBy { it.rank }
+            .firstOrNull()
+            ?.url
+    }
+}
+
+/** `/cms/fgid` 返回：P2P Seed 必需的文件全局 ID 与真实大小。 */
+data class BaiduFgidInfo(
+    val fgid: String,
+    val size: Long
+)
+
 /**
  * 百度网盘 API 封装（OkHttp + Cookie 认证）：
  * 登录态 BDUSS 经 Cookie 携带；分享解析链路 share/verify → xpan/share → share/transfer → filemetas。
  * 全部基于抓包字段，错误码用 errno（0 表示成功）判定。
  */
 class BaiduApi(
-    private val clientProvider: () -> OkHttpClient = { HttpClients.apiClient() }
+    private val clientProvider: () -> OkHttpClient = { HttpClients.apiClient() },
+    /** 百度下载方式：CDN / P2P（设置页实时生效） */
+    private val downloadModeProvider: () -> String = { BaiduConstants.DOWNLOAD_MODE_CDN }
 ) {
     /** 每次请求动态获取全局客户端（忽略 SSL 开关切换即时生效） */
     private val client get() = clientProvider()
@@ -73,11 +123,25 @@ class BaiduApi(
     @Volatile
     private var cachedBdstoken: String? = null
 
+    private data class BaiduIdentity(
+        val uid: String,
+        val uinfo: String,
+        val sk: ByteArray
+    )
+
+    /** Cookie -> UID/uinfo/sk；uinfo 只在内存里缓存，不落库、不打印。 */
+    private val identityCache = ConcurrentHashMap<String, BaiduIdentity>()
+
+    /** locatedownload 的签名材料：sk 可能为空（uinfo 取不到时的降级形态）。 */
+    private data class BaiduSigningMaterial(val uid: String, val sk: ByteArray)
+
+    /** Cookie -> uid；CDN 模式只需要 uid 就能签名，不必依赖 `/api/report/user`。 */
+    private val signingUidCache = ConcurrentHashMap<String, String>()
+
     // ---------- 账号 ----------
 
     /**
      * 获取昵称（gettemplatevariable 的 username 字段）。
-     *
      * 返回 `null` = 请求失败或登录态无效（errno != 0）；返回空串 = 接口成功但服务端没给昵称。
      * ★ 两种结果必须区分：调用方用 `null` 判定「登录态无效」，用空串回退默认昵称。
      */
@@ -115,6 +179,117 @@ class BaiduApi(
                 }
             }.getOrNull()
         }
+
+    /** 获取当前账号 UID（gettemplatevariable 的 uk）。 */
+    suspend fun fetchUid(cookie: String): String? = withContext(Dispatchers.IO) {
+        val result = templateVariable(cookie, """["uk"]""") ?: return@withContext null
+        result.optString("uk").trim().takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    /**
+     * 获取登录上报接口的 uinfo。
+     *
+     * 这是 BrowserEngine 的 sign_key，也是内核 encode_sk 的原文；
+     * 不能把它当成 psign_sk，也不能把它直接当文本拼进 rand。
+     */
+    suspend fun fetchUinfo(cookie: String): String? = withContext(Dispatchers.IO) {
+        val body = buildString {
+            append("action=pc_uniyunguanjia_login&timestamp=")
+            append(System.currentTimeMillis() / 1000)
+        }
+        val request = Request.Builder()
+            .url("https://pan.baidu.com/api/report/user")
+            .header("Cookie", cookie)
+            .header("User-Agent", BaiduConstants.UA_WEB)
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(body.toRequestBody(formMediaType))
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val json = JSONObject(response.body?.string() ?: "{}")
+                if (json.optInt("errno") != 0) return@use null
+                json.optString("uinfo").takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 查询文件 fgid（P2P Seed/TPDATA 的必需字段）。
+     *
+     * 实测接口只需 fsid、uk、path 三项，未签名的 GET 即可返回：
+     * `{"error_code":0,"fgid":"...","fsize":...}`。
+     */
+    suspend fun fetchFgid(uid: String, fsId: String, path: String, cookie: String): BaiduFgidInfo? =
+        withContext(Dispatchers.IO) {
+            if (uid.isBlank() || fsId.isBlank() || path.isBlank()) return@withContext null
+            val url = "https://pan.baidu.com/cms/fgid?method=query" +
+                "&fsid=${urlEncode(fsId)}&uk=${urlEncode(uid)}&path=${urlEncode(path)}"
+            val request = Request.Builder()
+                .url(url)
+                .header("Cookie", cookie)
+                .header("User-Agent", BaiduConstants.UA_WEB)
+                .get()
+                .build()
+            runCatching {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val json = JSONObject(response.body?.string() ?: "{}")
+                    if (json.optInt("error_code", -1) != 0) return@use null
+                    val fgid = json.optString("fgid").takeIf { it.isNotBlank() }
+                        ?: return@use null
+                    BaiduFgidInfo(
+                        fgid = fgid,
+                        size = json.optLong("fsize", -1L)
+                    )
+                }
+            }.getOrNull()
+        }
+
+    private suspend fun identity(cookie: String): BaiduIdentity? {
+        identityCache[cookie]?.let { return it }
+        // uid 命中即缓存：即便 uinfo 失败，locatedownload 的降级签名也能直接复用，不再重复请求。
+        val uid = signingUidCache[cookie]
+            ?: fetchUid(cookie)?.also { signingUidCache[cookie] = it }
+            ?: return null
+        val uinfo = fetchUinfo(cookie) ?: return null
+        val sk = BaiduDownloadCrypto.decodeUinfo(uinfo, uid) ?: return null
+        return BaiduIdentity(uid, uinfo, sk).also { identityCache[cookie] = it }
+    }
+
+    /**
+     * locatedownload 的签名材料（允许降级）。
+     *
+     * ★ CDN 模式不能因为 `/api/report/user` 被风控或改版就整条下载失败：完整 identity 需要
+     *   uid + uinfo，而 uinfo 只影响 rand 里的 sk；取不到时用空 sk 继续按当前账号/时间/devuid
+     *   动态派发 rand，CDN 链路仍然可用。
+     * ★ 连 uid 都取不到（`gettemplatevariable` 也失败）时返回 null，由
+     *   [fetchLocatedownloadInfo] 使用抓包常量兜底，绝不把「身份接口失败」升级成「无法下载」。
+     */
+    private suspend fun signingMaterial(cookie: String): BaiduSigningMaterial? {
+        identity(cookie)?.let { return BaiduSigningMaterial(it.uid, it.sk) }
+        val uid = signingUidCache[cookie]
+            ?: fetchUid(cookie)?.takeIf { it.isNotBlank() }?.also { signingUidCache[cookie] = it }
+            ?: return null
+        return BaiduSigningMaterial(uid, ByteArray(0))
+    }
+
+    /**
+     * 账号稳定设备标识。不采集硬件标识，只从 BDUSS 派生：
+     * devuid 为 32 位大写十六进制，deviceid 为十进制数值。
+     */
+    private fun deviceIdentity(cookie: String): Pair<String, String> {
+        val bduss = cookieValue(cookie, "BDUSS").orEmpty()
+        val digest = BaiduDownloadCrypto.sha256("yunx|download|$bduss".toByteArray())
+        val devuid = BaiduDownloadCrypto.hex(digest).take(32).uppercase()
+        var numeric = 0L
+        for (i in 0 until 8) {
+            numeric = (numeric shl 8) or (digest[i].toLong() and 0xFF)
+        }
+        numeric = (numeric and Long.MAX_VALUE).coerceAtLeast(1L)
+        return devuid to numeric.toString()
+    }
 
     // ---------- 分享解析 ----------
 
@@ -441,56 +616,206 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
     // ---------- 下载直链 ----------
 
     /**
-     * 获取高速下载直链（官方 locatedownload 接口，对齐 MoePal 抓包）：
-     * POST d.pcs.baidu.com/rest/2.0/pcs/file?method=locatedownload&path=<转存后完整路径>。
-     * 响应 urls[] 按 rank 返回多个候选 CDN 直链（自带 sign/expires，无需计算）：
-     *  - rank1 常为 d2-ant.baidu.com（encrypt=1 加密通道，内容需 AES-CTR 解密，且部分网络 TLS 握手失败）
-     *  - rank2+ 为 appallNN.baidupcs.com（encrypt=0 明文通道，可直接 Range 下载）
-     * 仅需 BDUSS 登录态 + 手机 UA；psign 为写死常量，rand/devuid 复用抓包常量即可。
-     * @return 选中的 appall 明文直链；全部候选不可用时抛异常
+     * 获取下载地址。
+     *
+     * CDN 模式返回明文 HTTP 直链；P2P 模式返回 `baidu-p2p://` 快照。
+     * `rand`/`time`/`devuid`/`deviceid`/`psign` 全部按当前登录态动态生成，
+     * 不再使用任何固定抓包常量（固定值正是触发风控的根因）。
+     *
+     * @param fsId 转存后的 fs_id；P2P 必填，CDN 模式可空
+     * @param fileSize 列表已知的文件大小；P2P 缺失时再问 `/cms/fgid?method=query`
+     * @param forceCdn 在线预览必须走 CDN，ExoPlayer 不认识 P2P 描述符
      */
-    suspend fun locateDownload(path: String, cookie: String): String = withContext(Dispatchers.IO) {
+    suspend fun locateDownload(
+        path: String,
+        fsId: String,
+        cookie: String,
+        fileSize: Long = -1L,
+        forceCdn: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        val info = fetchLocatedownloadInfo(path, cookie)
+        val cdn = info.bestPlainCdnUrl()
+        val wantP2p = !forceCdn && downloadModeProvider() == BaiduConstants.DOWNLOAD_MODE_P2P
+        if (!wantP2p || fsId.isBlank()) {
+            return@withContext cdn
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_no_cdn_link))
+        }
+        // P2P 只需要 uid：Seed/TPDATA 的身份字段和 /cms/fgid 都用它，
+        // 不要求 `/api/report/user` 的 uinfo（那条接口被风控时 CDN 已可正常使用）。
+        val uid = info.uid
+        if (uid.isNullOrBlank()) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_p2p_fallback",
+                "无法取得 uid，已回退 CDN"
+            )
+            return@withContext cdn
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_identity_failed))
+        }
+        val fgid = fetchFgid(uid, fsId, path, cookie)
+        if (fgid == null) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_p2p_fallback",
+                "fgid 查询失败，已回退 CDN"
+            )
+            return@withContext cdn
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_resource_failed))
+        }
+        val size = fileSize.takeIf { it > 0L } ?: fgid.size
+        if (size <= 0L) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_p2p_fallback",
+                "文件大小未知，已回退 CDN"
+            )
+            return@withContext cdn
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_size_unknown))
+        }
+        val (devuid, deviceId) = deviceIdentity(cookie)
+        val keys = info.encryptKeyList.ifEmpty {
+            listOfNotNull(info.encryptKey)
+        }
+        BaiduP2pSpec(
+            fgid = fgid.fgid,
+            fsId = fsId,
+            uid = uid,
+            path = path,
+            fileSize = size,
+            encryptKeys = keys,
+            sl = info.sl,
+            fsl = info.fsl,
+            localTime = info.localTime,
+            serverTime = info.timestamp,
+            devuid = devuid,
+            deviceId = deviceId,
+            cdnUrls = info.urls
+                .asSequence()
+                .filter { it.encrypt == 0 && it.url.startsWith("https://", ignoreCase = true) }
+                .sortedBy { it.rank }
+                .map { it.url }
+                .distinct()
+                .take(3)
+                .toList()
+        ).toUrl()
+    }
+
+    /**
+     * 动态签名 locatedownload，并解析 CDN 候选与 P2P 需要的加密 key。
+     *
+     * 签名顺序严格遵循内核：
+     * 1. 所有值先做 URL 编码；
+     * 2. 按 query key 字典序排序，只拼 value，两级 MD5 生成 psign；
+     * 3. 重建 query，并把 psign 放最后。
+     */
+    private suspend fun fetchLocatedownloadInfo(
+        path: String,
+        cookie: String
+    ): BaiduLocatedownloadInfo {
+        val bduss = cookieValue(cookie, "BDUSS")
+            ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_missing_bduss))
         val time = System.currentTimeMillis() / 1000
-        // 抓包常量：psign 写死；rand/devuid/cuid/deviceid 有 BDUSS 登录态时可直接复用
-        val url = "https://d.pcs.baidu.com/rest/2.0/pcs/file" +
-            "?method=locatedownload" +
-            "&app_id=${BaiduConstants.APP_ID}" +
-            "&clienttype=17&ver=4.0" +
-            "&ant=1&check_blue=1&es=1&esl=1&apn_id=1_-1" +
-            "&freeisp=0&queryfree=0&use=1&dtype=1&eck=1&ehps=1" +
-            "&err_ver=1.0&network_type=WIFI&channel=0" +
-            "&path=${urlEncode(path)}" +
-            "&time=$time" +
-            "&rand=5ed606e9da222cde0474cdf70eda884b" +
-            "&devuid=0F1E9FC2E084472DA5A61C4CF4C759AF" +
-            "&cuid=0F1E9FC2E084472DA5A61C4CF4C759AF" +
-            "&deviceid=348642637967375013" +
-            "&psign=860a071f77c860e8cea06e4e54c518f3" +
-            "&version=2.2.111.34&version_app=12.24.6&vip=0"
+        // ★ 签名允许逐级降级，CDN 模式绝不因身份接口失败而整体不可用：
+        //   完整 identity（uid + uinfo -> sk）→ 空 sk（仅缺 uinfo）→ 抓包常量（连 uid 都没有）。
+        val signing = signingMaterial(cookie)
+        val (devuid, deviceId) = if (signing != null) {
+            deviceIdentity(cookie)
+        } else {
+            LEGACY_DEVUID to LEGACY_DEVICE_ID
+        }
+        val rand = if (signing != null) {
+            BaiduDownloadCrypto.makeRand(
+                bduss = bduss,
+                uid = signing.uid,
+                sk = signing.sk,
+                time = time,
+                devuid = devuid
+            )
+        } else {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_locatedownload_degraded",
+                "无法取得 uid，locatedownload 使用抓包常量兜底签名"
+            )
+            LEGACY_LOCATEDOWNLOAD_RAND
+        }
+        val params = linkedMapOf(
+            "ant" to "1",
+            "app_id" to BaiduConstants.APP_ID,
+            "channel" to "00000000000000000000000040000001",
+            "check_blue" to "1",
+            "clienttype" to "9",
+            "deviceid" to deviceId,
+            "devuid" to devuid,
+            "dpkg" to "1",
+            "dsize" to "4194304",
+            "dtype" to "1",
+            "eck" to "1",
+            "ehps" to "1",
+            "err_ver" to "1.0",
+            "es" to "1",
+            "esl" to "1",
+            "method" to "locatedownload",
+            "open_pflag" to "0",
+            "path" to urlEncode(path),
+            "rand" to rand,
+            "sd" to "0",
+            "time" to time.toString(),
+            "ver" to "4.0",
+            "version" to BaiduConstants.P2P_SDK_VERSION,
+            "version_app" to "8.9.7.101",
+            "vip" to "0"
+        ).toSortedMap()
+        val psign = BaiduDownloadCrypto.makePsign(params)
+        val query = params.entries.joinToString("&") { "${it.key}=${it.value}" } +
+            "&psign=$psign"
         val request = Request.Builder()
-            .url(url)
+            .url("https://d.pcs.baidu.com/rest/2.0/pcs/file?$query")
             .header("Cookie", cookie)
-            .header("User-Agent", BaiduConstants.UA_NETDISK)
+            .header("User-Agent", BaiduConstants.UA_P2SP)
+            .header("Accept", "*/*")
             .header("Content-Type", "application/x-www-form-urlencoded")
             .post("0".toRequestBody(formMediaType))
             .build()
         val json = executeJson(request)
         checkErrno(json, AppStrings.get(R.string.e1_baidu_get_fast_link_failed))
-        // 直链候选选择：优先 encrypt=0（明文，无需解密）的 https 直链（appall01/02）；
-        // rank1 的 d2-ant 为 encrypt=1 加密通道（需 AES-CTR 解密且部分网络 TLS 握手失败），直接排除；
-        // 全部为加密通道时退回第一个 https 候选（仍有尝试价值），最后兜底第一个候选。
-        val urls = json.optJSONArray("urls")
-        val candidates = (0 until (urls?.length() ?: 0))
-            .mapNotNull { urls?.optJSONObject(it) }
-            .filter { it.optString("url").isNotBlank() }
-        val directUrl = candidates
-            .filter { it.optInt("encrypt", 1) == 0 }
-            .sortedBy { !it.optString("url").startsWith("https") }
-            .firstOrNull()?.optString("url")
-            ?: candidates.firstOrNull { it.optString("url").startsWith("https") }?.optString("url")
-            ?: candidates.firstOrNull()?.optString("url")
-            ?: throw BaiduApiException(AppStrings.get(R.string.e1_no_download_link))
-        directUrl
+
+        val urls = buildList {
+            val array = json.optJSONArray("urls")
+            for (i in 0 until (array?.length() ?: 0)) {
+                val item = array?.optJSONObject(i) ?: continue
+                val url = item.optString("url").takeIf { it.isNotBlank() } ?: continue
+                add(
+                    BaiduCdnUrl(
+                        url = url,
+                        rank = item.optInt("rank", Int.MAX_VALUE),
+                        encrypt = item.optInt("encrypt", 1)
+                    )
+                )
+            }
+        }
+        val rankParam = json.optJSONObject("rank_param")
+        val primaryKey = json.optJSONObject("encrypt_key")?.let(BaiduEncryptKey::fromJson)
+        val keyList = buildList {
+            val array = json.optJSONArray("encrypt_key_list")
+            for (i in 0 until (array?.length() ?: 0)) {
+                array?.optJSONObject(i)?.let { add(BaiduEncryptKey.fromJson(it)) }
+            }
+            if (primaryKey != null && none {
+                    it.version == primaryKey.version && it.key == primaryKey.key
+                }
+            ) {
+                add(primaryKey)
+            }
+        }
+        return BaiduLocatedownloadInfo(
+            localTime = time,
+            timestamp = json.optLong("timestamp", time),
+            urls = urls,
+            encryptKey = primaryKey,
+            encryptKeyList = keyList,
+            sl = json.optLong("sl", 120L),
+            fsl = json.optLong("fsl", -1L),
+            maxContinuousFailure = rankParam?.optInt("max_continuous_failure", 5) ?: 5,
+            bakRankSliceNum = rankParam?.optInt("bak_rank_slice_num", 30) ?: 30,
+            uid = signing?.uid
+        )
     }
 
     /**
@@ -892,7 +1217,12 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         if (errno != 0) {
             // 常见：errno=-12 提取码错误 / 403 分享已失效 / 31066 文件不存在
             val msg = json.optString("err_msg").ifBlank { json.optString("show_msg") }.ifBlank { fallback }
-            throw BaiduApiException(AppStrings.get(R.string.e1_with_errno, msg, errno))
+            val loginHint = if (errno == -6) {
+                AppStrings.get(R.string.e1_baidu_login_expired_suffix)
+            } else {
+                ""
+            }
+            throw BaiduApiException(AppStrings.get(R.string.e1_with_errno, msg, errno) + loginHint)
         }
     }
 
@@ -904,5 +1234,16 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
 
         /** 翻页硬上限：防止服务端忽略偏移导致死循环 */
         const val LIST_MAX_PAGES = 100
+
+        /**
+         * locatedownload 的抓包常量兜底。
+         *
+         * ★ 仅在连 uid 都取不到（`gettemplatevariable` 也失败）时使用：这是本 PR 之前
+         *   一直沿用的固定值，服务端接受，但长期使用会提高风控概率，因此只作为最后一道兜底，
+         *   正常路径的 rand/devuid/deviceid 全部按当前登录态动态生成。
+         */
+        const val LEGACY_LOCATEDOWNLOAD_RAND = "5ed606e9da222cde0474cdf70eda884b"
+        const val LEGACY_DEVUID = "0F1E9FC2E084472DA5A61C4CF4C759AF"
+        const val LEGACY_DEVICE_ID = "348642637967375013"
     }
 }

@@ -34,6 +34,7 @@ import com.yunx.app.data.download.MediaNaming
 import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.download.DownloadSource
 import com.yunx.app.data.network.BaiduConstants
+import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.data.network.C139Constants
 import com.yunx.app.data.network.C139KoulingParser
 import com.yunx.app.data.network.GuangYaConstants
@@ -2188,7 +2189,13 @@ class ResolveViewModel(
             SharePlatform.XUNLEI -> mapOf("User-Agent" to XunleiConstants.APP_UA) // 迅雷直链必须用官方 app UA，浏览器 UA 会触发 CDN 降级（200整文件）
             SharePlatform.BAIDU -> mapOf(
                 "Cookie" to credential,
-                "User-Agent" to BaiduConstants.UA_NETDISK
+                // CDN 分片下载沿用旧的 UA_NETDISK（所有 appall/d2 域名都接受）；
+                // UA_P2SP 只用于 P2P 控制面/数据面，P2P 快照由内置下载器自己带 UA。
+                "User-Agent" to if (BaiduP2pSpec.isP2p(link.downloadUrl)) {
+                    BaiduConstants.UA_P2SP
+                } else {
+                    BaiduConstants.UA_NETDISK
+                }
             )
             SharePlatform.C139 -> mapOf("User-Agent" to C139Constants.PC_UA)
             // 115：CDN 同时校验登录 Cookie 与取链响应下发的 900 秒 CDN Cookie，

@@ -114,6 +114,7 @@ import com.yunx.app.data.db.DownloadTaskEntity
 import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.download.DownloadStats
 import com.yunx.app.data.download.MagnetLink
+import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.util.AppStrings
 import com.yunx.app.ui.viewmodel.DownloadViewModel
@@ -920,14 +921,18 @@ private fun DownloadSubTaskRow(
                 },
                 text = {
                     Column {
-                        TextButton(onClick = {
-                            showMenu = false
-                            copyToClipboard(context, task.url)
-                            SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.dl_copy_url))
+                        // ★ 百度 P2P 快照是几 KB 的 base64（含 fgid/uid/加密 key），不是可复制的直链：
+                        //   与 DownloadLinkDialog 口径一致，P2P 任务不提供「复制直链」。
+                        if (!BaiduP2pSpec.isP2p(task.url)) {
+                            TextButton(onClick = {
+                                showMenu = false
+                                copyToClipboard(context, task.url)
+                                SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.dl_copy_url))
+                            }
                         }
                         TextButton(onClick = {
                             showMenu = false
@@ -1201,14 +1206,18 @@ private fun DownloadTaskCard(
                 },
                 text = {
                     Column {
-                        TextButton(onClick = {
-                            showMenu = false
-                            copyToClipboard(context, task.url)
-                            SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.dl_copy_url))
+                        // ★ 百度 P2P 快照是几 KB 的 base64（含 fgid/uid/加密 key），不是可复制的直链：
+                        //   与 DownloadLinkDialog 口径一致，P2P 任务不提供「复制直链」。
+                        if (!BaiduP2pSpec.isP2p(task.url)) {
+                            TextButton(onClick = {
+                                showMenu = false
+                                copyToClipboard(context, task.url)
+                                SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.dl_copy_url))
+                            }
                         }
                         TextButton(onClick = {
                             showMenu = false

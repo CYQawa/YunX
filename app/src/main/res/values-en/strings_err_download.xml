@@ -60,4 +60,25 @@
     <string name="ed_hls_total_too_large">HLS total download exceeds the limit</string>
     <string name="ed_hls_too_many_segments">Too many HLS segments</string>
     <string name="ed_path_out_of_bounds">Download path is outside the target directory</string>
+
+    <!-- 百度 P2P 下载错误（PR#240 评审修复） -->
+    <string name="ed_baidu_p2p_need_login">Baidu P2P is missing the sign-in Cookie. Please sign in again</string>
+    <string name="ed_baidu_p2p_seed_failed">Baidu P2P Seed query failed (%1$s)</string>
+    <string name="ed_baidu_p2p_no_peers">Baidu P2P returned no usable peer; falling back to CDN</string>
+    <string name="ed_baidu_p2p_upload_off_failed">Failed to disable the Baidu P2P upload capability (%1$s)</string>
+    <string name="ed_baidu_p2p_peer_private">The Baidu P2P peer address is not a public IPv4 address and was rejected (%1$s)</string>
+    <string name="ed_baidu_p2p_node_and_cdn">Both the P2P peer and the CDN fallback failed: %1$s</string>
+    <string name="ed_baidu_p2p_no_cdn_source">No usable CDN fallback source: %1$s</string>
+    <string name="ed_baidu_p2p_bytes_mismatch">The POP response byte count does not match the request (expected %1$d, got %2$d)</string>
+    <string name="ed_baidu_p2p_crc_failed">POP chunk CRC check failed (offset=%1$d)</string>
+    <string name="ed_baidu_p2p_key_missing">POP Keyversion=%1$d is not in the key list</string>
+    <string name="ed_baidu_p2p_crypto_unsupported">Unsupported P2P encryption parameters (%1$s)</string>
+    <string name="ed_baidu_p2p_chunk_size">P2P chunk %1$d/%2$d size mismatch (expected %3$d, got %4$d)</string>
+    <string name="ed_baidu_p2p_content_range">Content-Range mismatch (expected %1$d-%2$d, got %3$d-%4$d)</string>
+    <string name="ed_baidu_p2p_size_mismatch">Baidu P2P file size mismatch (%1$d/%2$d)</string>
+    <string name="ed_baidu_p2p_pop_http">Unexpected response from the POP peer (HTTP %1$d)</string>
+    <string name="ed_baidu_p2p_cdn_failed">CDN fallback failed (HTTP %1$d)</string>
+    <string name="ed_baidu_p2p_connect_failed">Failed to connect to the Baidu P2P peer (%1$s)</string>
+    <string name="ed_baidu_p2p_response_incomplete">The Baidu P2P response data is incomplete</string>
+    <string name="ed_baidu_p2p_cdn_md5">CDN chunk MD5 check failed (offset=%1$d)</string>
 </resources>
