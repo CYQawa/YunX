@@ -213,7 +213,14 @@ class DownloadService : Service() {
         private fun openDownloadTabIntent(context: Context): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_DOWNLOAD)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // ★ 这里用的是 Service 的 Context：从非 Activity Context 启动 Activity 必须带 NEW_TASK，
+                //   否则部分 ROM（如 HyperOS）会静默丢弃点击、应用完全拉不起来（issue #310）。
+                //   MainActivity 是 singleTask：带 CLEAR_TOP 时已在前台会复用实例并走 onNewIntent 切 Tab。
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
             return PendingIntent.getActivity(
                 context,
                 0,
