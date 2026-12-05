@@ -27,6 +27,7 @@ import com.yunx.app.util.DownloadFileNames
 import com.yunx.app.util.LogRedactor
 import com.yunx.app.data.db.DownloadTaskDao
 import com.yunx.app.data.db.DownloadTaskEntity
+import com.yunx.app.data.db.DownloadTaskSummary
 import com.yunx.app.data.gopeed.GopeedEngine
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.data.security.CredentialCipher
@@ -49,6 +50,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -173,6 +177,12 @@ private const val MAX_STREAM_RETRIES = 3
 
 /** 暂停/删除时等待任务协程退出的上限（毫秒）：阻塞式 IO 不响应取消，不能无限等，否则按钮「点不动」 */
 private const val JOB_EXIT_WAIT_MS = 10_000L
+
+/**
+ * 下载列表兜底条数：轻量投影仍然超出 CursorWindow 时只展示最近这么多条。
+ * 200 条 × 单行约 1KB 远低于 2MB 窗口上限，保证极端情况下列表还能渲染而不是崩溃。
+ */
+private const val TASK_LIST_FALLBACK_LIMIT = 200
 
 /** 重试区间（主池 part_i 或弹性区间 seg_{start}_{end}） */
 private data class RetryRange(val start: Long, val end: Long, val file: File)
@@ -674,7 +684,26 @@ class DownloadManager(
      *  改为按时间节流落盘，UI 进度由内存 _stats 高频展示、DB 低频持久化（断点续传最多丢几百 ms 进度）。 */
     private val progressPersistIntervalMs = 500L
 
-    val tasks: Flow<List<DownloadTaskEntity>> = dao.observeAll()
+    /**
+     * 下载页任务流：只读轻量投影（[DownloadTaskDao.observeSummaries]），不再一次性加载
+     * 请求头 / 多源直链 / 音轨等大字段 —— 那正是 issue #306 里 CursorWindow NO_MEMORY 崩溃的根因。
+     *
+     * 大字段按 id 单独取（`dao.get`），下载执行链路完全不受影响。
+     * 若投影在历史任务极多时仍超窗，退化为最近 [TASK_LIST_FALLBACK_LIMIT] 条，不让整个页面崩掉。
+     */
+    val tasks: Flow<List<DownloadTaskEntity>> = dao.observeSummaries()
+        .map { list -> list.map(DownloadTaskSummary::toUiEntity) }
+        .catch { e ->
+            if (e !is IllegalStateException) throw e
+            DiagnosticLog.warn(
+                DiagnosticLog.DOWNLOAD, "download_list_cursor_overflow",
+                "任务列表 CursorWindow 读取失败，退化为最近 $TASK_LIST_FALLBACK_LIMIT 条：${e.message}"
+            )
+            emitAll(
+                dao.observeRecentSummaries(TASK_LIST_FALLBACK_LIMIT)
+                    .map { list -> list.map(DownloadTaskSummary::toUiEntity) }
+            )
+        }
 
     /** 入队并立即开始下载 */
     suspend fun enqueue(
