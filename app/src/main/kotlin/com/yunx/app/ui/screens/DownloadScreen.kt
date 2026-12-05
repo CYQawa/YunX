@@ -111,6 +111,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.yunx.app.R
 import com.yunx.app.data.db.DownloadTaskEntity
+import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.download.DownloadStats
 import com.yunx.app.data.download.MagnetLink
 import com.yunx.app.ui.SnackbarController
@@ -865,7 +866,7 @@ private fun DownloadSubTaskRow(
                         )
                     }
                     DownloadTaskEntity.STATUS_COMPLETED -> IconButton(
-                        onClick = { openSavedFile(context, task.savePath) },
+                        onClick = { openSavedFile(context, DownloadSaver.primaryPath(task.savePath)) },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
@@ -1050,7 +1051,9 @@ private fun DownloadTaskCard(
                                         DownloadTaskEntity.STATUS_COMPLETED -> Row {
                         // APK 文件：额外显示「安装」按钮
                         if (task.fileName.endsWith(".apk", true)) {
-                            IconButton(onClick = { installApk(context, task.savePath, task.fileName) }) {
+                            IconButton(onClick = {
+                                installApk(context, DownloadSaver.primaryPath(task.savePath), task.fileName)
+                            }) {
                                 Icon(
                                     imageVector = Icons.Outlined.SystemUpdate,
                                     contentDescription = stringResource(R.string.dl_install),
@@ -1059,7 +1062,7 @@ private fun DownloadTaskCard(
                             }
                         }
                         IconButton(onClick = {
-                            openSavedFile(context, task.savePath)
+                            openSavedFile(context, DownloadSaver.primaryPath(task.savePath))
                         }) {
                             Icon(Icons.Outlined.OpenInNew, contentDescription = stringResource(R.string.dl_open), tint = MaterialTheme.colorScheme.primary)
                         }
