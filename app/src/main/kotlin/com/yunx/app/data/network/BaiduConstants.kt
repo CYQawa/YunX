@@ -55,7 +55,13 @@ object BaiduConstants {
     /** 临时转存目录名（对齐抓包） */
     const val TEMP_DIR_NAME = "YunX临时转存"
 
-    /** 关键 Cookie 字段，缺失 BDUSS 则视为未登录 */
+    /**
+     * 关键 Cookie 字段：个人盘接口要求 **BDUSS + STOKEN**。
+     *
+     * ★ 只看 BDUSS 会把「扫码登录的中间态」当成已登录：BDUSS 先写入、Pan 域的 STOKEN 稍后才到，
+     *   此时自动登录检测会立刻落库，用户回到账号页就变成 errno=-6（issue #312）。
+     * ★ STOKEN 必须来自 `pan.baidu.com` —— WebView 自动检测读的就是该域，Passport 域的同名字段不可用。
+     */
     fun isValidCookie(cookie: String?): Boolean =
-        cookie != null && cookie.contains("BDUSS=")
+        cookie != null && cookie.contains("BDUSS=") && cookie.contains("STOKEN=")
 }
