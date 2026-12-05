@@ -30,9 +30,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
@@ -106,7 +104,7 @@ class DownloadService : Service() {
         }
         val hasSpeed = showSpeed && speed.isNotBlank()
         builder
-            .setSmallIcon(R.drawable.icon)
+            .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
             // 完整通知显示下载速度；合并/抽音轨阶段单独提示（都要跑几秒到几十秒）；简化模式仅提示下载中
             .setContentText(
@@ -238,35 +236,32 @@ class DownloadService : Service() {
         /**
          * 圆形应用图标，用作通知大图标。
          *
-         * [R.drawable.icon] 是 748×748 的整块方形位图（四角不透明、没有圆角），直接当大图标用会被渲染成方块；
-         * 这里「居中裁成正方形 → 套圆形蒙版」得到圆形图标。Android 16 流体云（实时更新）的
-         * 胶囊图标与展开态左侧大图标取的是同一张图（ProgressStyle 的「追踪图标」= setLargeIcon），
-         * 所以一处设置同时解决「胶囊是方的」与「展开后左侧没有大图标」两个问题。
+         * ★ 不能用 [R.drawable.icon]：那是 748×748 的整张 App 图标，左侧中部带一块不透明白底，
+         *   居中裁方再套圆后会在圆的左缘留下一条白弧（issue #310）。
+         * ★ 改用自适应图标的前景层 [R.drawable.ic_launcher_new_foreground]（图形居中、四周透明、
+         *   自带安全区留白），画在白色圆底上并按圆形裁剪 —— 与桌面图标观感一致，边缘干净。
          *
          * 结果进程内缓存：通知每 2 秒刷新一次，不能每次刷新都重新解码 + 裁剪。
-         * 解码时 `inScaled = false`：图标放在无密度限定的 `drawable/` 下，按默认密度解码会在高 DPI 设备上被放大数倍。
+         * 解码时 `inScaled = false`：前景图放在 `drawable-nodpi/`，按默认密度解码会在高 DPI 设备上被放大。
          */
         private fun circularAppIcon(context: Context): Bitmap? {
             cachedLargeIcon?.let { return it }
             return runCatching {
                 val opts = BitmapFactory.Options().apply { inScaled = false }
-                val src = BitmapFactory.decodeResource(context.resources, R.drawable.icon, opts)
-                    ?: return@runCatching null
+                val foreground = BitmapFactory.decodeResource(
+                    context.resources, R.drawable.ic_launcher_new_foreground, opts
+                ) ?: return@runCatching null
                 val size = (LARGE_ICON_DP * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
                 val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(output)
                 val dst = RectF(0f, 0f, size.toFloat(), size.toFloat())
-                // ① 先画一个实心圆作蒙版底
-                canvas.drawOval(dst, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() })
-                // ② SRC_IN：源图只保留与圆相交的部分 ⇒ 方形位图被切成圆形
-                val edge = minOf(src.width, src.height)
-                val srcRect = Rect(
-                    (src.width - edge) / 2, (src.height - edge) / 2,
-                    (src.width + edge) / 2, (src.height + edge) / 2
-                )
+                // 圆形裁剪：前景层按整张画布铺满，多出来的方形边缘由圆裁掉
+                canvas.clipPath(Path().apply { addOval(dst, Path.Direction.CW) })
+                // 圆底与自适应图标的 background 一致（纯白），前景里的白卡片与它无缝衔接
+                canvas.drawColor(0xFFFFFFFF.toInt())
                 canvas.drawBitmap(
-                    src, srcRect, dst,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN) }
+                    foreground, null, dst,
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 )
                 output.also { cachedLargeIcon = it }
             }.getOrNull()
@@ -325,7 +320,7 @@ class DownloadService : Service() {
                 Notification.Builder(context)
             }
             builder
-                .setSmallIcon(R.drawable.icon)
+                .setSmallIcon(R.drawable.ic_stat_download)
                 .setContentTitle(title)
                 .setContentText(text)
                 // 实时更新必须是标准样式之一：结果通知用 BigTextStyle
