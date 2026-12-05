@@ -20,10 +20,13 @@ package com.yunx.app.data.download
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.UUID
 
 /**
  * 「动态照片」（Motion Photo）封装：把静图 JPEG 与一段动图视频合成**一个文件**。
@@ -51,6 +54,7 @@ import java.io.FileOutputStream
  *
  * ★ 全程**不重编码**，只做字节搬运 —— 静图与视频都按原样写出去；视频不是 mp4 时由调用方先
  *   `DashMuxer.remuxToMp4` 换封装（微博的动图是 `.mov`）。
+ * ★ iQOO Neo9S Pro+ 不认单文件格式，改用 [writeVivoPair] 生成原生 JPG + MP4 双文件。
  * ★ iOS 不认这个格式（苹果的 Live Photo 是「静图 + 配对 MOV」两个文件），在 iPhone 上它只是普通图片。
  */
 object MotionPhotoWriter {
@@ -59,6 +63,16 @@ object MotionPhotoWriter {
 
     /** JPEG 里 XMP 段的固定标识（APP1 载荷开头，含结尾的 NUL） */
     private val XMP_IDENTIFIER = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * vivo / iQOO 的 MP4 尾部索引。只写 XMP 时相册仍按静图处理；这段 uuid box
+     * 是公开规范之外、由 iQOO Neo9S Pro+ 原机样本确认的识别标记。
+     */
+    private val VIVO_INDEX_SIGNATURE = byteArrayOf(
+        0x1B, 0x2A, 0x39, 0x48, 0x57, 0x66, 0x75, 0x84.toByte(), 0x93.toByte(), 0xA2.toByte(), 0xB3.toByte()
+    )
+    private const val VIVO_LIVE_PHOTO_ID_LENGTH = 28
+    private const val VIVO_CAMERA_ALBUM_LENGTH = 47
 
     /**
      * OPPO 相册识别「动态照片」的**暗号**：一段 116 字节的 Exif，把标记字符串 `oplus_8388608`
@@ -176,6 +190,137 @@ object MotionPhotoWriter {
             // 转换出来的临时静图用完就删（原始静图归调用方管）
             if (temporaryStill) runCatching { still.delete() }
         }
+    }
+
+    internal fun usesVivoPairFormat(): Boolean =
+        Build.MODEL.equals("V2403A", ignoreCase = true)
+
+    private fun vivoModelName(): String = Build.MODEL.ifBlank { "vivo" }.let {
+        if (it.equals("V2403A", ignoreCase = true)) "iQOO Neo9S Pro+" else it
+    }
+
+    /** vivo 相机使用「毫秒时间戳 + 15 位随机十六进制」作为 JPG / MP4 的配对 ID。 */
+    private fun vivoLivePhotoId(): String =
+        System.currentTimeMillis().toString().takeLast(13) +
+            UUID.randomUUID().toString().replace("-", "").take(15)
+
+    internal fun vivoJpegTail(livePhotoId: String, model: String): ByteArray {
+        require(livePhotoId.length == VIVO_LIVE_PHOTO_ID_LENGTH) {
+            "vivo livephoto id must be $VIVO_LIVE_PHOTO_ID_LENGTH chars"
+        }
+        val json = (
+            "{\"com.android.camera.joint.fullview.orientation\":0," +
+                "\"com.android.camera.fisheye\":-1," +
+                "\"com.android.camera.takenmodel\":\"${model.jsonEscaped()}\"," +
+                "\"com.android.camera.watermarkVersion\":null," +
+                "\"com.android.camera.camerafacing\":\"FACING_BACK\"," +
+                "\"com.android.camera.livephoto\":\"$livePhotoId\"," +
+                "\"version\":2104," +
+                "\"com.android.camera.joint.fullview\":false}"
+            ).toByteArray(Charsets.UTF_8)
+
+        return ByteArrayOutputStream().apply {
+            write("vivo".toByteArray(Charsets.US_ASCII))
+            write(json)
+            writeInt32(json.size)
+            writeCameraAlbum(livePhotoId)
+        }.toByteArray()
+    }
+
+    /**
+     * iQOO Neo9S Pro+ 的原生双文件格式：独立 JPG + MP4，两个尾部使用同一个 livephoto ID。
+     */
+    internal fun writeVivoPair(
+        stillJpeg: File,
+        motion: File,
+        imageOut: File,
+        videoOut: File,
+        livePhotoId: String = vivoLivePhotoId(),
+        model: String = vivoModelName(),
+        imageTime: Int = 0
+    ): Boolean {
+        if (motion.length() <= 0L) {
+            Log.w(TAG, "MotionPhotoWriter: 双文件动图资源为空")
+            return false
+        }
+        val still = toJpegStill(stillJpeg, imageOut) ?: return false
+        val temporaryStill = still != stillJpeg
+        try {
+            val head = ByteArray(2)
+            val read = runCatching { FileInputStream(still).use { it.read(head) } }.getOrDefault(-1)
+            if (read < 2 || head[0] != 0xFF.toByte() || head[1] != 0xD8.toByte()) {
+                Log.w(TAG, "MotionPhotoWriter: 双文件静图不是 JPEG")
+                return false
+            }
+            val tail = vivoJpegTail(livePhotoId, model)
+            val box = vivoUuidBox(livePhotoId, model, imageTime)
+            FileOutputStream(imageOut).use { out ->
+                FileInputStream(still).use { it.copyTo(out) }
+                out.write(tail)
+            }
+            FileOutputStream(videoOut).use { out ->
+                FileInputStream(motion).use { it.copyTo(out) }
+                out.write(box)
+            }
+            Log.d(
+                TAG,
+                "MotionPhotoWriter: vivo 双文件完成 image=${imageOut.length()} video=${videoOut.length()}"
+            )
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "MotionPhotoWriter: vivo 双文件合成失败 ${e.message}")
+            return false
+        } finally {
+            if (temporaryStill) runCatching { still.delete() }
+        }
+    }
+
+    internal fun vivoUuidBox(livePhotoId: String, model: String, imageTime: Int): ByteArray {
+        require(livePhotoId.length == VIVO_LIVE_PHOTO_ID_LENGTH) {
+            "vivo livephoto id must be $VIVO_LIVE_PHOTO_ID_LENGTH chars"
+        }
+        val json = (
+            "{\"com.android.camera.takenmodel\":\"${model.jsonEscaped()}\"," +
+                "\"com.android.camera.camerafacing\":\"0\"," +
+                "\"com.android.camera.imageTime\":$imageTime," +
+                "\"com.android.camera.moduleid\":\"motion_deblur\"," +
+                "\"com.android.camera.livephoto\":\"$livePhotoId\"," +
+                "\"version\":2104," +
+                "\"com.android.camera.faceInfo\":{}}"
+            ).toByteArray(Charsets.UTF_8)
+
+        val payload = ByteArrayOutputStream().apply {
+            write("vivo".toByteArray(Charsets.US_ASCII))
+            write(json)
+            writeInt32(json.size)
+            writeCameraAlbum(livePhotoId)
+        }.toByteArray()
+
+        return ByteArrayOutputStream().apply {
+            writeInt32(payload.size + 24)
+            write("uuid".toByteArray(Charsets.US_ASCII))
+            write("vivoMediaExtInfo".toByteArray(Charsets.US_ASCII))
+            write(payload)
+        }.toByteArray()
+    }
+
+    /** JPG 和 MP4 的 `cameralbum!` 尾段必须携带同一个 livephoto ID。 */
+    private fun ByteArrayOutputStream.writeCameraAlbum(livePhotoId: String) {
+        write("cameralbum!".toByteArray(Charsets.US_ASCII))
+        writeInt32(VIVO_CAMERA_ALBUM_LENGTH)
+        write(livePhotoId.toByteArray(Charsets.US_ASCII))
+        write(byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))
+        write(VIVO_INDEX_SIGNATURE)
+    }
+
+    private fun String.jsonEscaped(): String =
+        replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun ByteArrayOutputStream.writeInt32(value: Int) {
+        write(value ushr 24)
+        write(value ushr 16)
+        write(value ushr 8)
+        write(value)
     }
 
     /**

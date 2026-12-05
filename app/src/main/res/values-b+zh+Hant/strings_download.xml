@@ -202,4 +202,8 @@
     <string name="settings_baidu_p2p_speed">低速閾值（KiB/s，1-1048576）</string>
     <string name="settings_baidu_p2p_min_chunk">最小切換分片（KiB，0-4194304）</string>
     <string name="settings_baidu_p2p_hint">視窗內平均速度低於閾值，且目前分片不小於最小切換分片時，斷開目前節點換下一個；全部候選失敗後自動走 CDN。</string>
+    <!-- 設定：詳細檔案命名 -->
+    <!-- 設定：批次下載資料夾 / 通用分隔符 -->
+    <string name="dl_separator"> · </string>
+    <string name="dl_unknown_progress">…</string>
 </resources>

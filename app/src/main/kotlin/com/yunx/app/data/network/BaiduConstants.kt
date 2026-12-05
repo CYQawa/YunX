@@ -157,6 +157,10 @@ object BaiduConstants {
      * 百度个人盘登录态的最小形态：BDUSS + STOKEN。
      * WebView 路径由 [extractCookies] 保证 STOKEN 来自 Pan 域；手动粘贴的最终有效性由服务端校验。
      *
+     * ★ 只看 BDUSS 会把「扫码登录的中间态」当成已登录：BDUSS 先写入、Pan 域的 STOKEN 稍后才到，
+     *   此时自动登录检测会立刻落库，用户回到账号页就变成 errno=-6（issue #312）。
+     * ★ STOKEN 必须来自 `pan.baidu.com` —— WebView 自动检测读的就是该域，Passport 域的同名字段不可用。
+     *
      * 只出现 BDUSS 是网页登录中间态（或 Passport 登录态），此时 `/api/list`、`/api/quota`
      * 等接口会返回 errno=-6；真正是否有效仍由 `gettemplatevariable` 的 errno=0 校验。
      */

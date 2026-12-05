@@ -80,8 +80,9 @@ data class DownloadTaskEntity(
     val mergeAudioHeadersJson: String = "",
     /**
      * 动图（Live Photo）的**动图资源直链**（微博 `.mov` / 抖音 mp4）。
-     * 非空 = 这条任务要把 [url] 的静图与它合成为一张「动态照片」（Motion Photo 单文件，见
-     * `MotionPhotoWriter`），产物仍是 `.jpg`；空 = 普通单文件下载，行为完全一致。
+     * 非空 = 这条任务要把 [url] 的静图与它合成为相册认可的动态照片；默认产物是 `.jpg`，
+     * iQOO Neo9S Pro+（V2403A）保存为 JPG + MP4 双文件（见 `MotionPhotoWriter`）。
+     * 空 = 普通单文件下载，行为完全一致。
      */
     @ColumnInfo(defaultValue = "''")
     val motionUrl: String = "",

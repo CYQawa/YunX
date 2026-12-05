@@ -156,6 +156,9 @@ object DouyinParser : VideoParser {
             platform = platform,
             title = title,
             author = author?.optStringAny("nickname").orEmpty(),
+            // ★ 只用 uid（纯数字）。sec_uid 是 `MS4wLjABAAAA…` 这种长串，不是用户 ID，
+            //   填进文件名只会得到一串看不懂的字符 —— 没有 uid 就整段省略。
+            authorId = author?.optStringAny("uid").orEmpty(),
             // 参考实现优先 avatar_thumb，退化到 avatar_medium
             avatar = firstUrl(author?.optObjectAny("avatar_thumb", "avatar_medium")).orEmpty(),
             cover = cover,
@@ -222,6 +225,10 @@ object DouyinParser : VideoParser {
     private data class WebPayload(
         val title: String,
         val author: String,
+        /** 作者 uid（纯数字，取不到为空；用于详细命名的 @ID 段） */
+        val authorId: String = "",
+        /** 发布时间（秒，取不到为 0；用于详细命名的时间段） */
+        val timestampSeconds: Long = 0L,
         val images: List<String>,
         val video: String,
         val cover: String,
@@ -259,12 +266,13 @@ object DouyinParser : VideoParser {
         }
         // 图片与动图资源由脚本**成对**产出（同一个数据源、下标一致）
         val images = obj.optJSONArray("images")?.toStringList().orEmpty()
-        val motions = obj.optJSONArray("motions")?.toStringList().orEmpty()
+        val motions = obj.optJSONArray("motions")?.toRawStringList().orEmpty()
         // 诊断：用了哪个数据源、拿到几张图/几张动图、SSR 状态、首项字段名 —— 排查「为什么没有动图」全靠这一行
         DiagnosticLog.warn(
             DiagnosticLog.NETWORK, "douyin_webview_media",
             "src=${obj.optString("src")} images=${images.size} motions=${obj.optString("motionCount")} " +
-                "ssr=${obj.optString("ssr")} imgKeys=${obj.optString("imgKeys")} " +
+                "ssr=${obj.optString("ssr")} timeline=${obj.optString("domTimeline")} " +
+                "imgKeys=${obj.optString("imgKeys")} " +
                 "videoKeys=${obj.optString("videoKeys")}"
         )
         val video = obj.optString("video").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
@@ -275,6 +283,9 @@ object DouyinParser : VideoParser {
         return WebPayload(
             title = obj.optString("title").takeIf { it != "null" }.orEmpty(),
             author = obj.optString("author").takeIf { it != "null" }.orEmpty(),
+            authorId = obj.optString("uid").takeIf { it != "null" }.orEmpty(),
+            timestampSeconds = obj.optLong("createTime", 0L)
+                .let { if (it > 10_000_000_000L) it / 1000L else it },
             images = images,
             video = video,
             cover = obj.optString("cover").takeIf { it != "null" }.orEmpty(),
@@ -286,6 +297,10 @@ object DouyinParser : VideoParser {
     /** `JSONArray` → `List<String>`（丢掉空值；解析脚本给的字段都是字符串） */
     private fun JSONArray.toStringList(): List<String> =
         (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
+    /** 动图必须保留空串占位，否则后面的 Live Photo 会错配到前面的静图。 */
+    private fun JSONArray.toRawStringList(): List<String> =
+        (0 until length()).map { optString(it).orEmpty() }
 
     /** 把 WebView 取回的事实拼成解析结果（图文优先：详情里 `images` 有值就是图文） */
     private fun buildFromWebView(link: DetectedVideoLink, payload: WebPayload): VideoParseResult {
@@ -320,6 +335,8 @@ object DouyinParser : VideoParser {
             platform = platform,
             title = payload.title,
             author = payload.author,
+            authorId = payload.authorId,
+            timestampSeconds = payload.timestampSeconds,
             // 详情里给了封面就用它，没给（图文）退回首图
             cover = payload.cover.ifBlank { payload.images.firstOrNull().orEmpty() },
             // 文案原文（完整 desc）：页面没给 desc 时退回标题（标题也是从同一份详情取的，只是可能被截过）
@@ -387,22 +404,37 @@ object DouyinParser : VideoParser {
 """
 
     /**
-     * 就绪判断：**两条路任一条成立即可**。
+     * 就绪判断：优先等页面详情；DOM 图集则等唯一作品图数量稳定 1.5 秒后再提取。
      *
-     * ★ 不能按链接里的类型分支（2026-10-22 修）：`/video/<id>`、`?modal_id=<id>` 这类链接抖音会自行
-     *   302 到真正的作品页（图文 / 动图会落到 `/note/<id>`），于是「按链接判类型」必然判错 ——
-     *   视频那条判据（等 XHR 钩子）在图文页上**永远不会成立**，只能干等到 40s 超时后整条解析失败。
-     * ★ DOM 那条判据只认**真正的作品图**：`biz_tag=aweme_images` 或 `tplv-dy-aweme-images`。
-     *   封面是 `biz_tag=pcweb_cover`、「相关推荐」带 `WEBPC_RELATED`，两者都不算 —— 否则视频页会
-     *   刚渲染出封面就「就绪」，拿回一堆封面当作品图（视频直链只在钩子数据里，早退就丢了）。
+     * 实测抖音轮播会先挂载 1～19 张，随后约 1.4 秒内补齐；旧逻辑见首图就返回，会截断图集。
+     * 8 秒上限避免页面持续变动时无限等待。
      */
     private fun readyCheckJs(): String = """
 (function () {
   var raw = window.__yunxAwemeDetail;
   if (typeof raw === 'string' && raw.length > 0) return 'true';
+  var now = Date.now();
+  var unique = [];
   var imgs = document.querySelectorAll('img');
   for (var i = 0; i < imgs.length; i++) {
-    if (isWorkImage(imgs[i].src || '')) return 'true';
+    var src = imgs[i].src || '';
+    if (!isWorkImage(src)) continue;
+    if (unique.indexOf(src) < 0) unique.push(src);
+  }
+  if (unique.length > 0) {
+    if (!window.__yunxDomFirstSeenAt) {
+      window.__yunxDomFirstSeenAt = now;
+      window.__yunxDomLastCount = unique.length;
+      window.__yunxDomStableSince = now;
+      window.__yunxDomTimeline = [];
+    } else if (unique.length !== window.__yunxDomLastCount) {
+      window.__yunxDomLastCount = unique.length;
+      window.__yunxDomStableSince = now;
+    }
+    window.__yunxDomTimeline.push((now - window.__yunxDomFirstSeenAt) + ':' + unique.length);
+    if (now - window.__yunxDomStableSince >= 1500 || now - window.__yunxDomFirstSeenAt >= 8000) {
+      return 'true';
+    }
   }
   return 'false';
   function isWorkImage(s) {
@@ -521,17 +553,48 @@ object DouyinParser : VideoParser {
     }
 
     // DOM 里的作品图兜底（只认 aweme_images / tplv-dy-aweme-images，排除封面与「相关推荐」）
+    function videoSrcOf(video) {
+      if (!video) return '';
+      var src = video.currentSrc || video.src || '';
+      if (!src) src = video.getAttribute('src') || '';
+      if (!src) {
+        var source = video.querySelector('source');
+        if (source) src = source.src || source.getAttribute('src') || '';
+      }
+      return src;
+    }
+
+    // 动图视频必须从该静图所在的 Swiper slide 内取，外层容器可能混入别的作品/推荐视频。
+    function domMotionUrl(img) {
+      var slide = img.closest ? img.closest('[class*="dySwiperSlide"], [class*="swiper-slide"]') : null;
+      if (!slide) return '';
+      var videos = slide.querySelectorAll('video');
+      var fallback = '';
+      for (var i = 0; i < videos.length; i++) {
+        var src = videoSrcOf(videos[i]);
+        if (!src) continue;
+        if (src.indexOf('douyinvod.com') >= 0 && src.indexOf('/video/tos/') >= 0) return src;
+        if (!fallback && src.indexOf('douyinstatic.com') < 0) fallback = src;
+      }
+      return fallback;
+    }
+
     function domWorkImages() {
-      var result = [];
+      var seen = [];
+      var images = [];
+      var motions = [];
       var all = document.querySelectorAll('img');
       for (var i = 0; i < all.length; i++) {
         var src = all[i].src || '';
         if (src.indexOf('douyinpic') < 0) continue;
         if (src.indexOf('WEBPC_RELATED') >= 0) continue;
         var isWork = src.indexOf('biz_tag=aweme_images') >= 0 || src.indexOf('tplv-dy-aweme-images') >= 0;
-        if (isWork && result.indexOf(src) < 0) result.push(src);
+        if (!isWork || seen.indexOf(src) >= 0) continue;
+        seen.push(src);
+        images.push(src);
+        motions.push(domMotionUrl(all[i]));
       }
-      return result;
+      return images.length ? { images: images, motions: motions } : null;
     }
 
     var hooked = hookDetail();
@@ -554,8 +617,14 @@ object DouyinParser : VideoParser {
       images = picked.images;
       motions = picked.motions;
     } else {
-      images = domWorkImages();
-      src = images.length ? 'dom' : 'none';
+      var domPicked = domWorkImages();
+      if (domPicked) {
+        images = domPicked.images;
+        motions = domPicked.motions;
+        src = 'dom';
+      } else {
+        src = 'none';
+      }
     }
 
     // 视频直链：钩子优先（视频页的详情在这里），其次 SSR
@@ -576,6 +645,12 @@ object DouyinParser : VideoParser {
     var author = '';
     if (d && d.author) author = d.author.nickname || d.author.unique_id || '';
     if (!author && d && d.authorInfo) author = d.authorInfo.nickname || d.authorInfo.nickName || '';
+    // 作者 ID 与发布时间（命名要用）：uid 是纯数字；createTime 多数是秒，个别来源给毫秒，交给 Kotlin 侧判断
+    var uid = '';
+    if (d && d.author && d.author.uid) uid = String(d.author.uid);
+    if (!uid && d && d.authorInfo && d.authorInfo.uid) uid = String(d.authorInfo.uid);
+    var createTime = 0;
+    if (d) createTime = d.createTime || d.create_time || 0;
 
     // 标题：优先详情里的 desc；没有就退到 document.title —— 抖音详情页标题就是「<文案> - 抖音」，
     // 去掉尾巴即可，实测与 desc 等价。
@@ -598,6 +673,8 @@ object DouyinParser : VideoParser {
       // desc 才是详情接口里的原始文案，两者不再混用
       desc: (d && d.desc) || '',
       author: author,
+      uid: uid,
+      createTime: createTime,
       video: video,
       images: images,
       motions: motions,
@@ -605,6 +682,7 @@ object DouyinParser : VideoParser {
       motionCount: motionCount,
       // 诊断字段：没取到动图时靠它们定位（数据源、SSR 状态、图片项与 video 节点的字段名）
       ssr: ssrNote,
+      domTimeline: (window.__yunxDomTimeline || []).join(','),
       imgKeys: picked ? picked.imgKeys : '',
       videoKeys: picked ? picked.videoKeys : '',
       cover: (v && (firstUrl(v.cover) || firstUrl(v.origin_cover))) || ''

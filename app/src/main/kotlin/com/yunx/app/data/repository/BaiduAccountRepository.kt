@@ -61,11 +61,12 @@ class BaiduAccountRepository(
             .filter { BaiduConstants.isValidCookie(it) }
 
     /**
-     * 校验 Cookie 有效性并落库。
+     * 校验 Cookie 有效性，**校验通过才落库**。
      *
      * 形态检查要求 BDUSS + Pan 域 STOKEN；随后 `gettemplatevariable` 必须返回 errno=0。
-     * 不能在校验失败时回退到默认昵称——那会把缺少 STOKEN 的半成品 Cookie 当成登录成功，
-     * 后续个人盘接口全部 errno=-6。
+     * ★ 不能用默认昵称兜底保存：`gettemplatevariable` 返回 null（errno=-6 或请求失败）说明登录态
+     *   还没生效，此时落库会让用户回到账号页立刻看到「errno=-6，登录已失效」（issue #312）。
+     *   扫码登录的 Cookie 是分步写入的，自动检测会继续轮询，等真正有效时再保存。
      *
      * @param newAccount true = 网盘页「添加账号」进来的，落成新的一行；false = 覆盖当前主账号那一行
      */

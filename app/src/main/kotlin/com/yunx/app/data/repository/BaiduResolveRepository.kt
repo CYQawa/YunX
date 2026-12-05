@@ -26,6 +26,8 @@ import com.yunx.app.data.network.model.DownloadLink
 import com.yunx.app.data.network.model.ShareFile
 import com.yunx.app.data.network.model.ShareSession
 import com.yunx.app.util.AppStrings
+import com.yunx.app.util.DiagnosticLog
+import com.yunx.app.util.LogRedactor
 
 /**
  * 百度分享解析仓库：verify 拿 sekey → xpan/share 列文件 → 转存临时目录（自动创建，失败回退根目录）→ locatedownload 拿 appall 高速链 → 立即删除临时转存。
@@ -114,7 +116,13 @@ class BaiduResolveRepository(private val api: BaiduApi) : ShareResolveRepository
         onFailure = { Result.failure(it) }
     )
 
-    /** 百度取直链：转存临时目录（自动创建，失败回退根目录）→ locatedownload 拿 appall 高速链 → 立即删除临时转存（失败不阻断） */
+    /**
+     * 百度取直链：转存临时目录（自动创建，失败回退根目录）→ locatedownload 拿 appall 高速链
+     * → **无论取链成功与否都清理转存**。
+     *
+     * ★ 清理必须放 `finally`：locatedownload 抛错时如果直接返回失败，转存文件会永久留在用户网盘里；
+     *   用户重试几次就变成 issue #301 里「同一部影片出现 (1)…(6) 多个副本」。
+     */
     override suspend fun getShareDownloadLink(
         session: ShareSession,
         file: ShareFile,
@@ -123,30 +131,44 @@ class BaiduResolveRepository(private val api: BaiduApi) : ShareResolveRepository
         val (shareId, uk) = requireShareInfo(session, cookie)
         val dirPath = ensureTempDir(cookie).getOrThrow()
         val transferred = api.transfer(shareId, uk, session.stoken, file.fid, dirPath, cookie)
-        // locatedownload 按转存后的完整路径取链，返回 appallNN.baidupcs.com CDN 直链
-        // （自带 sign/expires，删除转存后仍有效；仅需 BDUSS + 手机 UA 即可满速下载）
-        val dlink = api.locateDownload(
-            path = transferred.path,
-            fsId = transferred.fsId,
-            cookie = cookie,
-            fileSize = file.fsize
-        )
-        // appall 直链不依赖转存文件存活：取链成功后立即删除临时转存，网盘不留残留
-        deleteTransferred(transferred.path, cookie)
-        DownloadLink(
-            fid = transferred.fsId,
-            filename = file.fname,
-            downloadUrl = dlink,
-            size = file.fsize
-        )
+        try {
+            // locatedownload 按转存后的完整路径取链，返回 appallNN.baidupcs.com CDN 直链
+            // （自带 sign/expires，删除转存后仍有效；仅需 BDUSS + 手机 UA 即可满速下载）
+            val dlink = api.locateDownload(
+                path = transferred.path,
+                fsId = transferred.fsId,
+                cookie = cookie,
+                fileSize = file.fsize
+            )
+            DownloadLink(
+                fid = transferred.fsId,
+                filename = file.fname,
+                downloadUrl = dlink,
+                size = file.fsize
+            )
+        } finally {
+            // appall 直链不依赖转存文件存活：取链成功/失败都清理临时转存，网盘不留残留
+            deleteTransferred(transferred.path, cookie)
+        }
     }.fold(
         onSuccess = { Result.success(it) },
         onFailure = { Result.failure(it) }
     )
 
-    /** 删除转存文件（失败不阻断）；转存在临时目录时，删完文件后尝试删空目录 */
+    /**
+     * 删除转存文件（失败不阻断），转存在临时目录时再尝试删空目录。
+     *
+     * 删除失败写一条诊断日志：issue #301 的残留就是这里静默失败、用户只能看到网盘越堆越多。
+     * 目录非空时删除会失败，因此不会误删其它任务正在用的转存。
+     */
     private suspend fun deleteTransferred(path: String, cookie: String) {
-        runCatching { api.deleteFile(path, cookie) }
+        val fileDeleted = runCatching { api.deleteFile(path, cookie) }.getOrDefault(false)
+        if (!fileDeleted) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_temp_cleanup_failed",
+                "删除临时转存失败：${LogRedactor.url(path)}"
+            )
+        }
         val tempDir = "/${BaiduConstants.TEMP_DIR_NAME}"
         if (path.startsWith("$tempDir/")) {
             runCatching { api.deleteFile(tempDir, cookie) }

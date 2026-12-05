@@ -27,6 +27,7 @@ import com.yunx.app.util.DownloadFileNames
 import com.yunx.app.util.LogRedactor
 import com.yunx.app.data.db.DownloadTaskDao
 import com.yunx.app.data.db.DownloadTaskEntity
+import com.yunx.app.data.db.DownloadTaskSummary
 import com.yunx.app.data.gopeed.GopeedEngine
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.data.security.CredentialCipher
@@ -51,6 +52,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -175,6 +179,12 @@ private const val MAX_STREAM_RETRIES = 3
 
 /** 暂停/删除时等待任务协程退出的上限（毫秒）：阻塞式 IO 不响应取消，不能无限等，否则按钮「点不动」 */
 private const val JOB_EXIT_WAIT_MS = 10_000L
+
+/**
+ * 下载列表兜底条数：轻量投影仍然超出 CursorWindow 时只展示最近这么多条。
+ * 200 条 × 单行约 1KB 远低于 2MB 窗口上限，保证极端情况下列表还能渲染而不是崩溃。
+ */
+private const val TASK_LIST_FALLBACK_LIMIT = 200
 
 /**
  * 下载引擎分流策略（纯函数，便于单测）：
@@ -696,7 +706,26 @@ class DownloadManager(
      *  改为按时间节流落盘，UI 进度由内存 _stats 高频展示、DB 低频持久化（断点续传最多丢几百 ms 进度）。 */
     private val progressPersistIntervalMs = 500L
 
-    val tasks: Flow<List<DownloadTaskEntity>> = dao.observeAll()
+    /**
+     * 下载页任务流：只读轻量投影（[DownloadTaskDao.observeSummaries]），不再一次性加载
+     * 请求头 / 多源直链 / 音轨等大字段 —— 那正是 issue #306 里 CursorWindow NO_MEMORY 崩溃的根因。
+     *
+     * 大字段按 id 单独取（`dao.get`），下载执行链路完全不受影响。
+     * 若投影在历史任务极多时仍超窗，退化为最近 [TASK_LIST_FALLBACK_LIMIT] 条，不让整个页面崩掉。
+     */
+    val tasks: Flow<List<DownloadTaskEntity>> = dao.observeSummaries()
+        .map { list -> list.map(DownloadTaskSummary::toUiEntity) }
+        .catch { e ->
+            if (e !is IllegalStateException) throw e
+            DiagnosticLog.warn(
+                DiagnosticLog.DOWNLOAD, "download_list_cursor_overflow",
+                "任务列表 CursorWindow 读取失败，退化为最近 $TASK_LIST_FALLBACK_LIMIT 条：${e.message}"
+            )
+            emitAll(
+                dao.observeRecentSummaries(TASK_LIST_FALLBACK_LIMIT)
+                    .map { list -> list.map(DownloadTaskSummary::toUiEntity) }
+            )
+        }
 
     /** 入队并立即开始下载 */
     suspend fun enqueue(
@@ -724,8 +753,9 @@ class DownloadManager(
         mergeAudioHeaders: Map<String, String> = emptyMap(),
         /**
          * 动图（Live Photo）的**动图资源直链**（微博 `.mov` / 抖音 mp4）。
-         * 非空 = 先下 [url] 的静图与该资源，再合成为一张「动态照片」（Motion Photo 单文件，
-         * 见 `MotionPhotoWriter`），产物仍是 `.jpg`；空 = 普通单文件下载。
+         * 非空 = 先下 [url] 的静图与该资源，再合成为相册认可的动态照片；默认产物是 `.jpg`，
+         * iQOO Neo9S Pro+（V2403A）保存为同 ID 的 JPG + MP4 双文件（见 `MotionPhotoWriter`）。
+         * 空 = 普通单文件下载。
          * 带动图的任务同样**强制走内置下载器**（引擎不支持合成）。
          */
         motionUrl: String = "",
@@ -2126,7 +2156,13 @@ class DownloadManager(
             if (!ok2) throw IllegalStateException(AppStrings.get(R.string.ed_download_range_and_full_failed))
         }
         if (!isTaskActive()) return
-        finishDownload(id, chunkDir, listOf(partFile), task.fileName, 0)
+        // ★ 总大小未知的流式下载：落盘字节数就是真实大小。回写 totalSize 再收尾，
+        //   否则完成态会显示「0 B」，分组进度也永远没有分母 —— 表现就是整组看不到进度。
+        val actualSize = partFile.length()
+        dao.updateProgress(id, DownloadTaskEntity.STATUS_DOWNLOADING, actualSize, actualSize)
+        // verifySize=false：这里的 total 是「落盘后的实际字节数」，不是服务器声明的总大小，
+        // 照常校验 written != total 会恒成立（见 PR 审核 B4）
+        finishDownload(id, chunkDir, listOf(partFile), task.fileName, actualSize, verifySize = false)
     }
 
     /** HLS（m3u8 转码流，如 UC play）下载：拉取分片合并 → 保存 → 完成回调 */
@@ -2157,7 +2193,9 @@ class DownloadManager(
             DownloadSaver.save(context, task.fileName, hlsFile, saveDirProvider())
         }
             ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
-        val hlsTotal = dao.get(id)?.totalSize ?: 0L
+        // HLS 同样拿不到总大小：用落盘文件长度回写，否则完成态一直显示 0 B（与流式下载同一口径）
+        val hlsTotal = hlsFile.length()
+        dao.updateProgress(id, DownloadTaskEntity.STATUS_DOWNLOADING, hlsTotal, hlsTotal)
         completeWithAvg(id, savedPath, hlsTotal)
         Log.d(TAG, "hlsDownload: id=$id 下载完成 savedPath=$savedPath size=${hlsFile.length()}")
         // 终态通知：完成后流体云先显示「下载完成」胶囊，随后转为可划掉的普通通知
@@ -2328,9 +2366,8 @@ class DownloadManager(
     /**
      * 动图（Live Photo）合成下载：静图 + 动图资源各自下载 → 合成一张「动态照片」→ 保存 → 完成回调。
      *
-     * ★ 产物是**一个 `.jpg`**，内部是 Motion Photo 单文件（静图 + 尾部追加 MP4 + XMP，见
-     *   [MotionPhotoWriter]）：安卓相册（小米/OPPO/vivo 系）会显示成「会动的照片」；
-     *   换到 iPhone 上只是普通图片（苹果的 Live Photo 是另一种「静图 + 配对 MOV」两文件格式）。
+     * ★ 默认产物是**一个 `.jpg`**，内部是 Motion Photo 单文件（静图 + 尾部追加 MP4 + XMP）。
+     *   iQOO Neo9S Pro+ 则保存为 JPG + MP4 双文件，两种结构均见 [MotionPhotoWriter]。
      * ★ 动图资源不是 mp4 时（微博的动图是 `.mov`）先 [DashMuxer.remuxToMp4] 换封装 —— 不重编码。
      * ★ 与 [dashMergeDownload] 同样的取舍：**单连接流式下载**（两段都不切片），全程只在 cache
      *   临时目录里操作、成功保存后才清理；任何一步失败都抛错，由上层落成带原因的失败任务，
@@ -2346,6 +2383,8 @@ class DownloadManager(
         val motionFile = File(workDir, "motion.bin")
         val remuxedFile = File(workDir, "motion.mp4")
         val mergedFile = File(workDir, "motion_photo.jpg")
+        val vivoImageFile = File(workDir, "vivo_photo.jpg")
+        val vivoVideoFile = File(workDir, "vivo_video.mp4")
         val progress = AtomicLong(0L)
         val lastAt = AtomicLong(0L)
         // 静图与动图两段的 Content-Length 累加作为任务总大小（与 DASH 合轨同一口径）
@@ -2356,17 +2395,39 @@ class DownloadManager(
             streamUrlToFile(task.motionUrl, headers, motionFile, id, task.fileName, progress, lastAt, totalBytes, streamRecorder)
             // 动图资源在容器里声明为 video/mp4：微博给的是 .mov，先换封装；换封装失败则退回原文件再试
             val video = if (DashMuxer.remuxToMp4(motionFile, remuxedFile)) remuxedFile else motionFile
-            if (!MotionPhotoWriter.write(stillFile, video, mergedFile)) {
-                throw IllegalStateException(AppStrings.get(R.string.ed_motion_photo_failed))
+            val vivoPair = MotionPhotoWriter.usesVivoPairFormat()
+            val done = if (vivoPair) {
+                MotionPhotoWriter.writeVivoPair(stillFile, video, vivoImageFile, vivoVideoFile)
+            } else {
+                MotionPhotoWriter.write(stillFile, video, mergedFile)
             }
+            if (!done) throw IllegalStateException(AppStrings.get(R.string.ed_motion_photo_failed))
             // Android 9- 保存前检查存储权限（与其它路径一致）
             if (!storagePermissionProvider()) {
                 throw IllegalStateException(AppStrings.get(R.string.ed_no_storage_permission))
             }
-            val savedPath = withContext(Dispatchers.IO) {
-                DownloadSaver.save(context, task.fileName, mergedFile, saveDirProvider())
-            } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
-            val total = mergedFile.length()
+            val savedPath: String
+            val total: Long
+            if (vivoPair) {
+                val (imageName, videoName) = pairedMotionNames(task.fileName)
+                val pair = withContext(Dispatchers.IO) {
+                    DownloadSaver.savePair(
+                        context,
+                        imageName,
+                        vivoImageFile,
+                        videoName,
+                        vivoVideoFile,
+                        saveDirProvider()
+                    )
+                } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
+                savedPath = "${pair.first}\n${pair.second}"
+                total = vivoImageFile.length() + vivoVideoFile.length()
+            } else {
+                savedPath = withContext(Dispatchers.IO) {
+                    DownloadSaver.save(context, task.fileName, mergedFile, saveDirProvider())
+                } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
+                total = mergedFile.length()
+            }
             completeWithAvg(id, savedPath, total)
             Log.d(TAG, "motionPhotoDownload: id=$id 动图合成完成 savedPath=$savedPath size=$total")
             DownloadService.notifyResult(
@@ -2378,6 +2439,13 @@ class DownloadManager(
             // 成功、失败、取消一律清临时文件
             workDir.deleteRecursively()
         }
+    }
+
+    private fun pairedMotionNames(fileName: String): Pair<String, String> {
+        val dot = fileName.lastIndexOf('.')
+        val base = if (dot > 0) fileName.substring(0, dot) else fileName
+        val stamp = System.currentTimeMillis()
+        return "${base}_$stamp.jpg" to "${base}_${stamp}.mp4"
     }
 
     /**
@@ -2639,7 +2707,15 @@ class DownloadManager(
         chunkDir: File,
         chunkFiles: List<File>,
         fileName: String,
-        total: Long
+        total: Long,
+        /**
+         * 是否用 [total] 做「合并后字节数」一致性校验。
+         *
+         * ★ 必须为 false 的场景：总大小**未知**的流式下载 —— 那里传进来的 total 是「落盘后的实际字节数」，
+         *   而合并写出的字节数必然等于它，`written != total` 恒不成立，等于把这道防损坏检查废掉。
+         *   分片下载 / 单流回退这类「服务器给过大小」的路径保持默认 true。
+         */
+        verifySize: Boolean = true
     ) {
         if (!isTaskActive()) return
         // 分片级校验：下载时记录的分片摘要（合并时逐片重算比对；流式/单流/HLS 路径没有记录，跳过校验）
@@ -2708,7 +2784,14 @@ class DownloadManager(
         // ★ 只在「下载调试」开着时才算：摘要只写进调试日志，调试关着算它没有任何去处（设置页也把该开关藏了）
         val fullShaEnabled = settings.downloadDebug && settings.fullFileSha256
         val savedPath = withContext(Dispatchers.IO) {
-            val dest = DownloadSaver.openDestination(context, fileName, saveDirProvider())
+            // ★ 扩展名以真实文件头为准：微信等平台的格式参数常与真实字节不符（.jpg 实际是 PNG/WebP），
+            //   保存前按魔数纠正，并把纠正后的名字回写数据库，界面上看到的才是能打开的文件名。
+            val finalName = MediaTypeSniffer.correctImageName(chunkFiles.firstOrNull(), fileName)
+            if (finalName != fileName) {
+                runCatching { dao.updateFileName(id, finalName) }
+                DownloadDebugLog.record(id, "扩展名纠正", "原名=$fileName → $finalName（按文件头）")
+            }
+            val dest = DownloadSaver.openDestination(context, finalName, saveDirProvider())
                 ?: throw IllegalStateException(AppStrings.get(R.string.ed_create_target_failed))
             try {
                 val out = dest.open() ?: throw IllegalStateException(AppStrings.get(R.string.ed_open_target_failed))
@@ -2736,7 +2819,7 @@ class DownloadManager(
                         "SHA-256=${fullDigest.digest().toHexDigest()} 共 $written 字节"
                     )
                 }
-                if (total > 0 && written != total) {
+                if (verifySize && total > 0 && written != total) {
                     DownloadDebugLog.record(
                         id, "校验失败",
                         "期望 $total 字节，实际 $written 字节（拒绝保存损坏文件）"
