@@ -702,8 +702,9 @@ class DownloadManager(
         mergeAudioHeaders: Map<String, String> = emptyMap(),
         /**
          * 动图（Live Photo）的**动图资源直链**（微博 `.mov` / 抖音 mp4）。
-         * 非空 = 先下 [url] 的静图与该资源，再合成为一张「动态照片」（Motion Photo 单文件，
-         * 见 `MotionPhotoWriter`），产物仍是 `.jpg`；空 = 普通单文件下载。
+         * 非空 = 先下 [url] 的静图与该资源，再合成为相册认可的动态照片；默认产物是 `.jpg`，
+         * iQOO Neo9S Pro+（V2403A）保存为同 ID 的 JPG + MP4 双文件（见 `MotionPhotoWriter`）。
+         * 空 = 普通单文件下载。
          * 带动图的任务同样**强制走内置下载器**（引擎不支持合成）。
          */
         motionUrl: String = "",
@@ -2273,9 +2274,8 @@ class DownloadManager(
     /**
      * 动图（Live Photo）合成下载：静图 + 动图资源各自下载 → 合成一张「动态照片」→ 保存 → 完成回调。
      *
-     * ★ 产物是**一个 `.jpg`**，内部是 Motion Photo 单文件（静图 + 尾部追加 MP4 + XMP，见
-     *   [MotionPhotoWriter]）：安卓相册（小米/OPPO/vivo 系）会显示成「会动的照片」；
-     *   换到 iPhone 上只是普通图片（苹果的 Live Photo 是另一种「静图 + 配对 MOV」两文件格式）。
+     * ★ 默认产物是**一个 `.jpg`**，内部是 Motion Photo 单文件（静图 + 尾部追加 MP4 + XMP）。
+     *   iQOO Neo9S Pro+ 则保存为 JPG + MP4 双文件，两种结构均见 [MotionPhotoWriter]。
      * ★ 动图资源不是 mp4 时（微博的动图是 `.mov`）先 [DashMuxer.remuxToMp4] 换封装 —— 不重编码。
      * ★ 与 [dashMergeDownload] 同样的取舍：**单连接流式下载**（两段都不切片），全程只在 cache
      *   临时目录里操作、成功保存后才清理；任何一步失败都抛错，由上层落成带原因的失败任务，
@@ -2291,6 +2291,8 @@ class DownloadManager(
         val motionFile = File(workDir, "motion.bin")
         val remuxedFile = File(workDir, "motion.mp4")
         val mergedFile = File(workDir, "motion_photo.jpg")
+        val vivoImageFile = File(workDir, "vivo_photo.jpg")
+        val vivoVideoFile = File(workDir, "vivo_video.mp4")
         val progress = AtomicLong(0L)
         val lastAt = AtomicLong(0L)
         // 静图与动图两段的 Content-Length 累加作为任务总大小（与 DASH 合轨同一口径）
@@ -2301,17 +2303,39 @@ class DownloadManager(
             streamUrlToFile(task.motionUrl, headers, motionFile, id, task.fileName, progress, lastAt, totalBytes, streamRecorder)
             // 动图资源在容器里声明为 video/mp4：微博给的是 .mov，先换封装；换封装失败则退回原文件再试
             val video = if (DashMuxer.remuxToMp4(motionFile, remuxedFile)) remuxedFile else motionFile
-            if (!MotionPhotoWriter.write(stillFile, video, mergedFile)) {
-                throw IllegalStateException(AppStrings.get(R.string.ed_motion_photo_failed))
+            val vivoPair = MotionPhotoWriter.usesVivoPairFormat()
+            val done = if (vivoPair) {
+                MotionPhotoWriter.writeVivoPair(stillFile, video, vivoImageFile, vivoVideoFile)
+            } else {
+                MotionPhotoWriter.write(stillFile, video, mergedFile)
             }
+            if (!done) throw IllegalStateException(AppStrings.get(R.string.ed_motion_photo_failed))
             // Android 9- 保存前检查存储权限（与其它路径一致）
             if (!storagePermissionProvider()) {
                 throw IllegalStateException(AppStrings.get(R.string.ed_no_storage_permission))
             }
-            val savedPath = withContext(Dispatchers.IO) {
-                DownloadSaver.save(context, task.fileName, mergedFile, saveDirProvider())
-            } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
-            val total = mergedFile.length()
+            val savedPath: String
+            val total: Long
+            if (vivoPair) {
+                val (imageName, videoName) = pairedMotionNames(task.fileName)
+                val pair = withContext(Dispatchers.IO) {
+                    DownloadSaver.savePair(
+                        context,
+                        imageName,
+                        vivoImageFile,
+                        videoName,
+                        vivoVideoFile,
+                        saveDirProvider()
+                    )
+                } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
+                savedPath = "${pair.first}\n${pair.second}"
+                total = vivoImageFile.length() + vivoVideoFile.length()
+            } else {
+                savedPath = withContext(Dispatchers.IO) {
+                    DownloadSaver.save(context, task.fileName, mergedFile, saveDirProvider())
+                } ?: throw IllegalStateException(AppStrings.get(R.string.ed_save_to_download_dir_failed))
+                total = mergedFile.length()
+            }
             completeWithAvg(id, savedPath, total)
             Log.d(TAG, "motionPhotoDownload: id=$id 动图合成完成 savedPath=$savedPath size=$total")
             DownloadService.notifyResult(
@@ -2323,6 +2347,13 @@ class DownloadManager(
             // 成功、失败、取消一律清临时文件
             workDir.deleteRecursively()
         }
+    }
+
+    private fun pairedMotionNames(fileName: String): Pair<String, String> {
+        val dot = fileName.lastIndexOf('.')
+        val base = if (dot > 0) fileName.substring(0, dot) else fileName
+        val stamp = System.currentTimeMillis()
+        return "${base}_$stamp.jpg" to "${base}_${stamp}.mp4"
     }
 
     /**

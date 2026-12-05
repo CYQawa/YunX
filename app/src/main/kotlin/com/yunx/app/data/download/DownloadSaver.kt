@@ -140,6 +140,24 @@ object DownloadSaver {
         }
     }
 
+    /** 原生动图的 JPG + MP4 必须同目录、同基名保存；第二个失败时回滚第一个。 */
+    fun savePair(
+        context: Context,
+        imageName: String,
+        imageFile: File,
+        videoName: String,
+        videoFile: File,
+        targetDirUri: String? = null
+    ): Pair<String, String>? {
+        val imagePath = save(context, imageName, imageFile, targetDirUri) ?: return null
+        val videoPath = save(context, videoName, videoFile, targetDirUri)
+        if (videoPath == null) {
+            delete(context, imagePath)
+            return null
+        }
+        return imagePath to videoPath
+    }
+
     /**
      * SAF 文档树目标（自定义下载目录）：
      * - tree uri 由用户经系统「选择文件夹」弹窗授权（takePersistableUriPermission 持久化）；
@@ -372,13 +390,22 @@ object DownloadSaver {
         }.onFailure { Log.e(TAG, "清理未完成下载记录失败: ${it.message}") }.getOrDefault(0)
     }
 
+    /** 多文件任务在 savePath 中用换行分隔；界面打开时只使用主文件。 */
+    fun primaryPath(savePath: String): String =
+        savePath.lineSequence().firstOrNull()?.trim().orEmpty()
+
     /**
      * 删除已保存的本地文件（配合任务删除）。
-     * @param savePath 保存时返回的 MediaStore uri 字符串 / SAF 文档 uri / 文件绝对路径
-     * @return 是否删除成功（false 表示未找到或删除失败）
+     * @param savePath 保存时返回的一个或多个路径，兼容旧的单路径记录
+     * @return 是否全部删除成功（false 表示至少一个未找到或删除失败）
      */
     fun delete(context: Context, savePath: String): Boolean {
-        if (savePath.isBlank()) return false
+        val paths = savePath.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+        // 先尝试每个文件，再汇总结果，避免首个失败后留下配对文件。
+        return paths.isNotEmpty() && paths.map { deleteOne(context, it) }.all { it }
+    }
+
+    private fun deleteOne(context: Context, savePath: String): Boolean {
         return runCatching {
             if (savePath.startsWith("content://")) {
                 val uri = Uri.parse(savePath)
