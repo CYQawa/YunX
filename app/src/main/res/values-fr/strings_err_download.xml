@@ -60,4 +60,25 @@
     <string name="ed_hls_total_too_large">Le téléchargement HLS total dépasse la limite</string>
     <string name="ed_hls_too_many_segments">Trop de segments HLS</string>
     <string name="ed_path_out_of_bounds">Le chemin de téléchargement sort du dossier cible</string>
+
+    <!-- 百度 P2P 下载错误（PR#240 评审修复） -->
+    <string name="ed_baidu_p2p_need_login">Le P2P Baidu n\'a pas de Cookie de connexion. Veuillez vous reconnecter</string>
+    <string name="ed_baidu_p2p_seed_failed">Échec de la requête Seed P2P Baidu (%1$s)</string>
+    <string name="ed_baidu_p2p_no_peers">Le P2P Baidu n\'a renvoyé aucun pair utilisable ; retour au CDN</string>
+    <string name="ed_baidu_p2p_upload_off_failed">Échec de la désactivation de la capacité d\'envoi P2P Baidu (%1$s)</string>
+    <string name="ed_baidu_p2p_peer_private">L\'adresse du pair P2P Baidu n\'est pas une adresse IPv4 publique et a été refusée (%1$s)</string>
+    <string name="ed_baidu_p2p_node_and_cdn">Le pair P2P et le complément CDN ont tous deux échoué : %1$s</string>
+    <string name="ed_baidu_p2p_no_cdn_source">Aucune source CDN de secours utilisable : %1$s</string>
+    <string name="ed_baidu_p2p_bytes_mismatch">Le nombre d\'octets renvoyé par POP ne correspond pas à la requête (attendu %1$d, reçu %2$d)</string>
+    <string name="ed_baidu_p2p_crc_failed">Échec de la vérification CRC du fragment POP (offset=%1$d)</string>
+    <string name="ed_baidu_p2p_key_missing">POP Keyversion=%1$d est absent de la liste des clés</string>
+    <string name="ed_baidu_p2p_crypto_unsupported">Paramètres de chiffrement P2P non pris en charge (%1$s)</string>
+    <string name="ed_baidu_p2p_chunk_size">Taille du fragment P2P %1$d/%2$d incorrecte (attendu %3$d, reçu %4$d)</string>
+    <string name="ed_baidu_p2p_content_range">Content-Range incorrect (attendu %1$d-%2$d, reçu %3$d-%4$d)</string>
+    <string name="ed_baidu_p2p_size_mismatch">Taille de fichier P2P Baidu incohérente (%1$d/%2$d)</string>
+    <string name="ed_baidu_p2p_pop_http">Réponse inattendue du pair POP (HTTP %1$d)</string>
+    <string name="ed_baidu_p2p_cdn_failed">Échec du complément CDN (HTTP %1$d)</string>
+    <string name="ed_baidu_p2p_connect_failed">Impossible de se connecter au pair P2P Baidu (%1$s)</string>
+    <string name="ed_baidu_p2p_response_incomplete">Les données de réponse P2P Baidu sont incomplètes</string>
+    <string name="ed_baidu_p2p_cdn_md5">Échec de la vérification MD5 du fragment CDN (offset=%1$d)</string>
 </resources>

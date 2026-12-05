@@ -60,4 +60,25 @@
     <string name="ed_hls_total_too_large">HLS 总下载量超过限制</string>
     <string name="ed_hls_too_many_segments">HLS 分片数量超过限制</string>
     <string name="ed_path_out_of_bounds">下载目录越界</string>
+
+    <!-- 百度 P2P 下载错误（PR#240 评审修复） -->
+    <string name="ed_baidu_p2p_need_login">百度 P2P 缺少登录 Cookie，请重新登录</string>
+    <string name="ed_baidu_p2p_seed_failed">百度 P2P Seed 查询失败（%1$s）</string>
+    <string name="ed_baidu_p2p_no_peers">百度 P2P 未返回可用节点，已回退 CDN</string>
+    <string name="ed_baidu_p2p_upload_off_failed">关闭百度 P2P 上传能力失败（%1$s）</string>
+    <string name="ed_baidu_p2p_peer_private">百度 P2P 节点地址不是公网 IPv4，已拒绝（%1$s）</string>
+    <string name="ed_baidu_p2p_node_and_cdn">P2P 节点与 CDN 补齐均失败：%1$s</string>
+    <string name="ed_baidu_p2p_no_cdn_source">没有可用的 CDN 补齐源：%1$s</string>
+    <string name="ed_baidu_p2p_bytes_mismatch">POP 返回字节数与请求不符（期望 %1$d，实际 %2$d）</string>
+    <string name="ed_baidu_p2p_crc_failed">POP 分片 CRC 校验失败（offset=%1$d）</string>
+    <string name="ed_baidu_p2p_key_missing">POP Keyversion=%1$d 在密钥列表中不存在</string>
+    <string name="ed_baidu_p2p_crypto_unsupported">不支持的 P2P 加密参数（%1$s）</string>
+    <string name="ed_baidu_p2p_chunk_size">P2P 分片 %1$d/%2$d 大小不符（期望 %3$d，实际 %4$d）</string>
+    <string name="ed_baidu_p2p_content_range">Content-Range 不匹配（期望 %1$d-%2$d，实际 %3$d-%4$d）</string>
+    <string name="ed_baidu_p2p_size_mismatch">百度 P2P 文件大小不一致（%1$d/%2$d）</string>
+    <string name="ed_baidu_p2p_pop_http">POP 节点响应异常（HTTP %1$d）</string>
+    <string name="ed_baidu_p2p_cdn_failed">CDN 补齐失败（HTTP %1$d）</string>
+    <string name="ed_baidu_p2p_connect_failed">连接百度 P2P 节点失败（%1$s）</string>
+    <string name="ed_baidu_p2p_response_incomplete">百度 P2P 响应数据不完整</string>
+    <string name="ed_baidu_p2p_cdn_md5">CDN 分片 MD5 校验失败（offset=%1$d）</string>
 </resources>

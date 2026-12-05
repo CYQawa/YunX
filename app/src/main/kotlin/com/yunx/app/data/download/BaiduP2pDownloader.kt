@@ -19,12 +19,16 @@
 package com.yunx.app.data.download
 
 import android.util.Log
+import com.yunx.app.R
 import com.yunx.app.data.network.BaiduConstants
 import com.yunx.app.data.network.BaiduDownloadCrypto
 import com.yunx.app.data.network.BaiduEncryptKey
+import com.yunx.app.data.network.BaiduP2pAddressPolicy
 import com.yunx.app.data.network.BaiduP2pProto
 import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.data.network.HttpClients
+import com.yunx.app.util.AppStrings
+import com.yunx.app.util.DiagnosticLog
 import com.yunx.app.util.LogRedactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +94,7 @@ class BaiduP2pDownloader(
         cookie: String
     ): BaiduP2pSession = withContext(Dispatchers.IO) {
         if (cookie.isBlank()) {
-            throw IOException("P2P 缺少登录 Cookie，无法关闭上传能力")
+            throw IOException(AppStrings.get(R.string.ed_baidu_p2p_need_login))
         }
         val timestamp = System.currentTimeMillis() / 1000
         val sequence = ((System.nanoTime() ushr 1) and 0x7FFFFFFFL)
@@ -124,28 +128,51 @@ class BaiduP2pDownloader(
             .build()
         val responseBody = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Seed 查询失败（HTTP ${response.code}）")
+                throw IOException(
+                    AppStrings.get(R.string.ed_baidu_p2p_seed_failed, "HTTP ${response.code}")
+                )
             }
-            response.body?.bytes() ?: throw IOException("Seed 响应为空")
+            response.body?.bytes()
+                ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
         }
         val plain = BaiduDownloadCrypto.unpackSeedPacket(responseBody)
-            ?: throw IOException("Seed 响应包校验/解密失败")
+            ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_seed_failed, "bad packet"))
         val response = BaiduP2pProto.parseQueryPeerResponse(plain)
-            ?: throw IOException("Seed query_peer 响应解析失败")
+            ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_seed_failed, "bad response"))
         if (response.result != 0) {
-            throw IOException("Seed query_peer 失败（result=${response.result}）")
+            throw IOException(
+                AppStrings.get(R.string.ed_baidu_p2p_seed_failed, "result=${response.result}")
+            )
         }
         if (response.fileSize > 0 && response.fileSize != spec.fileSize) {
             throw IOException(
-                "Seed 返回的文件大小与 locatedownload 不一致" +
-                    "（${response.fileSize}/${spec.fileSize}）"
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_size_mismatch,
+                    response.fileSize,
+                    spec.fileSize
+                )
+            )
+        }
+        // ★ 信任边界：Seed 是明文 HTTP、节点列表没有完整性保护，中间人可以塞入内网地址。
+        //   这里先把非公网 IPv4 全部丢弃，再做「没有节点」判定；requestPeer 里还有第二道校验。
+        val declared = response.peers
+        val peers = declared.filter { peer ->
+            BaiduP2pAddressPolicy.isPublicIpv4(peer.ip).also { public ->
+                if (!public) {
+                    Log.w(TAG, "Seed 返回非公网节点，已丢弃：${peer.ip}:${peer.publicPort}")
+                }
+            }
+        }
+        if (peers.size != declared.size) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_p2p_peer_filtered",
+                "丢弃非公网节点 ${declared.size - peers.size}/${declared.size}"
             )
         }
         // 同一 endpoint 可能在 Seed 里出现多次，各自携带不同的 2 MiB 区间；
         // 这里不能按 IP:port 去重，否则会丢掉后续区间。
-        val peers = response.peers
         if (peers.isEmpty()) {
-            throw IOException("Seed 未返回带 range_list 的 P2P 节点，回退 CDN")
+            throw IOException(AppStrings.get(R.string.ed_baidu_p2p_no_peers))
         }
         Log.d(
             TAG,
@@ -189,16 +216,21 @@ class BaiduP2pDownloader(
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("关闭 P2P 上传能力失败（HTTP ${response.code}）")
+                throw IOException(
+                    AppStrings.get(R.string.ed_baidu_p2p_upload_off_failed, "HTTP ${response.code}")
+                )
             }
             val json = runCatching {
                 JSONObject(response.body?.string() ?: "{}")
             }.getOrElse {
-                throw IOException("关闭 P2P 上传能力失败（响应非 JSON）")
-            }
-            if (json.optInt("error_code", -1) != 0) {
                 throw IOException(
-                    "关闭 P2P 上传能力失败（error_code=${json.optInt("error_code", -1)}）"
+                    AppStrings.get(R.string.ed_baidu_p2p_upload_off_failed, "non-json")
+                )
+            }
+            val errorCode = json.optInt("error_code", -1)
+            if (errorCode != 0) {
+                throw IOException(
+                    AppStrings.get(R.string.ed_baidu_p2p_upload_off_failed, "error_code=$errorCode")
                 )
             }
         }
@@ -218,10 +250,48 @@ class BaiduP2pDownloader(
         partFile: File,
         onBytes: suspend (Long) -> Unit
     ) {
-        if (endInclusive < start) return
+        requireAlignedRange(start)
+        appendRanges(partFile, start, endInclusive, onBytes) { position, length ->
+            requestRange(spec, session, position, length)
+        }
+    }
+
+    /**
+     * CDN 续传：Seed/fgid/密钥失效后保留已下载的 part，用 locatedownload 下发的明文 CDN
+     * 按**同一套 1 MiB 分片**补齐剩余区间。
+     *
+     * ★ 不能整任务改走通用 CDN 分片：那会重建 chunk 计划并清空 part，等于从头再下。
+     *   这里只替换「取数通道」，落盘边界、断点语义与 P2P 完全一致。
+     */
+    suspend fun downloadCdnRange(
+        spec: BaiduP2pSpec,
+        cookie: String,
+        start: Long,
+        endInclusive: Long,
+        partFile: File,
+        onBytes: suspend (Long) -> Unit
+    ) {
+        requireAlignedRange(start)
+        appendRanges(partFile, start, endInclusive, onBytes) { position, length ->
+            requestCdnRange(spec, cookie, position, length)
+        }
+    }
+
+    private fun requireAlignedRange(start: Long) {
         require(start % BaiduConstants.P2P_ENCRYPT_SLICE_SIZE == 0L) {
             "P2P 分片起点必须按 ${BaiduConstants.P2P_ENCRYPT_SLICE_SIZE} 字节对齐"
         }
+    }
+
+    /** 两种取数通道共用的落盘/断点逻辑。 */
+    private suspend fun appendRanges(
+        partFile: File,
+        start: Long,
+        endInclusive: Long,
+        onBytes: suspend (Long) -> Unit,
+        fetch: suspend (position: Long, length: Long) -> ByteArray
+    ) {
+        if (endInclusive < start) return
         val expected = endInclusive - start + 1
         var existing = partFile.length().coerceAtMost(expected)
         if (existing == expected) return
@@ -240,9 +310,11 @@ class BaiduP2pDownloader(
                     BaiduConstants.P2P_RANGE_SIZE.toLong(),
                     endInclusive - position + 1
                 )
-                val plain = requestRange(spec, session, position, length)
+                val plain = fetch(position, length)
                 if (plain.size.toLong() != length) {
-                    throw IOException("POP 返回字节数不符：期望 $length，实际 ${plain.size}")
+                    throw IOException(
+                        AppStrings.get(R.string.ed_baidu_p2p_bytes_mismatch, length, plain.size)
+                    )
                 }
                 output.write(plain)
                 output.flush()
@@ -318,7 +390,10 @@ class BaiduP2pDownloader(
             throw e
         } catch (e: Throwable) {
             throw IOException(
-                "P2P 节点与 CDN 补齐均失败：${e.message ?: "未知错误"}",
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_node_and_cdn,
+                    e.message ?: e.javaClass.simpleName
+                ),
                 e
             )
         }
@@ -330,8 +405,15 @@ class BaiduP2pDownloader(
         offset: Long,
         length: Long
     ): ByteArray {
-        if (peer.ip.any { it.isISOControl() }) {
-            throw IOException("POP 节点地址含控制字符，已拒绝")
+        // Seed 列表来自明文通道，不能直接信任：只允许公网 IPv4 字面量，
+        // 内网/回环/链路本地等地址一律拒绝（与 prepare 的过滤互为兜底）。
+        if (!BaiduP2pAddressPolicy.isPublicIpv4(peer.ip)) {
+            throw IOException(
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_peer_private,
+                    "${peer.ip}:${peer.publicPort}"
+                )
+            )
         }
         val body = BaiduP2pProto.tpdataRequest(
             fgid = spec.fgid,
@@ -367,16 +449,23 @@ class BaiduP2pDownloader(
         )
         val headers = response.headers
         val range = HttpRangePolicy.parse(headers["content-range"])
-            ?: throw IOException("POP 响应缺少合法 Content-Range")
+            ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
         val requestedEnd = offset + length - 1
         if (range.start != offset || range.end != requestedEnd) {
             throw IOException(
-                "POP Content-Range 不匹配（期望 $offset-$requestedEnd，实际 " +
-                    "${range.start}-${range.end}）"
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_content_range,
+                    offset,
+                    requestedEnd,
+                    range.start,
+                    range.end
+                )
             )
         }
         if (range.total != null && range.total != spec.fileSize) {
-            throw IOException("POP 文件大小不一致（${range.total}/${spec.fileSize}）")
+            throw IOException(
+                AppStrings.get(R.string.ed_baidu_p2p_size_mismatch, range.total, spec.fileSize)
+            )
         }
         // Keyversion 缺失表示该 POP 直接回明文；有值就必须命中 locatedownload 下发的 key。
         // 解密必须紧贴响应头处理，不能把 keyversion 存进共享字段（并发分片会串号）。
@@ -385,12 +474,15 @@ class BaiduP2pDownloader(
             response.body
         } else {
             val key = spec.encryptKeys.firstOrNull { it.version == version }
-                ?: throw IOException("POP Keyversion=$version 在 locatedownload 密钥列表中不存在")
+                ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_key_missing, version))
             decryptWithKey(key, response.body, offset)
         }
         // POP 每个 1 MiB 分片都带 Content-Crc。官方内核按分片校验，校验失败应换节点重取，
         // 否则坏块会直接写盘，最终表现为文件损坏。
-        val expectedCrc = headers["content-crc"]?.trim()?.toLongOrNull()
+        //
+        // ★ 抓包未能 100% 确认服务端是十进制还是十六进制：纯数字按十进制解析（保持旧行为），
+        //   带 0x 前缀或含 a-f 的按十六进制解析，避免「解析失败 → 静默跳过校验」。
+        val expectedCrc = headers["content-crc"]?.trim()?.let(::parseCrc)
         if (expectedCrc != null) {
             val plainCrc = crc32(plain)
             if (plainCrc != expectedCrc) {
@@ -398,10 +490,7 @@ class BaiduP2pDownloader(
                 // 两者都不匹配才判定坏块，避免因 CRC 口径不同误杀正常节点。
                 val encryptedCrc = if (version == null) plainCrc else crc32(response.body)
                 if (encryptedCrc != expectedCrc) {
-                    throw IOException(
-                        "POP 分片 CRC 校验失败（offset=$offset expected=$expectedCrc " +
-                            "plain=$plainCrc enc=$encryptedCrc）"
-                    )
+                    throw IOException(AppStrings.get(R.string.ed_baidu_p2p_crc_failed, offset))
                 }
                 Log.w(TAG, "POP Content-Crc 命中密文 offset=$offset，按兼容模式接受")
             }
@@ -433,22 +522,46 @@ class BaiduP2pDownloader(
                     .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("CDN 补齐失败（HTTP ${response.code}）")
+                        throw IOException(
+                            AppStrings.get(R.string.ed_baidu_p2p_cdn_failed, response.code)
+                        )
                     }
                     val range = HttpRangePolicy.parse(response.header("Content-Range"))
-                        ?: throw IOException("CDN 补齐响应缺少合法 Content-Range")
+                        ?: throw IOException(
+                            AppStrings.get(R.string.ed_baidu_p2p_response_incomplete)
+                        )
                     if (range.start != offset || range.end != end) {
                         throw IOException(
-                            "CDN Content-Range 不匹配（期望 $offset-$end，实际 " +
-                                "${range.start}-${range.end}）"
+                            AppStrings.get(
+                                R.string.ed_baidu_p2p_content_range,
+                                offset,
+                                end,
+                                range.start,
+                                range.end
+                            )
                         )
                     }
                     if (range.total != null && range.total != spec.fileSize) {
-                        throw IOException("CDN 文件大小不一致（${range.total}/${spec.fileSize}）")
+                        throw IOException(
+                            AppStrings.get(
+                                R.string.ed_baidu_p2p_size_mismatch,
+                                range.total,
+                                spec.fileSize
+                            )
+                        )
                     }
-                    val body = response.body?.bytes() ?: throw IOException("CDN 补齐响应为空")
+                    val body = response.body?.bytes()
+                        ?: throw IOException(
+                            AppStrings.get(R.string.ed_baidu_p2p_response_incomplete)
+                        )
                     if (body.size.toLong() != length) {
-                        throw IOException("CDN 补齐字节数不符：期望 $length，实际 ${body.size}")
+                        throw IOException(
+                            AppStrings.get(
+                                R.string.ed_baidu_p2p_bytes_mismatch,
+                                length,
+                                body.size
+                            )
+                        )
                     }
                     // CDN 206 会带 Content-MD5（原始文件分片的 MD5，Base64）。
                     // 这是第二道分片校验，防止 POP 节点失败后 CDN 补齐的坏块混入。
@@ -460,7 +573,9 @@ class BaiduP2pDownloader(
                         if (expected != null &&
                             !expected.contentEquals(BaiduDownloadCrypto.md5(body))
                         ) {
-                            throw IOException("CDN 分片 MD5 校验失败（offset=$offset）")
+                            throw IOException(
+                                AppStrings.get(R.string.ed_baidu_p2p_cdn_md5, offset)
+                            )
                         }
                     }
                     return body
@@ -472,7 +587,10 @@ class BaiduP2pDownloader(
             }
         }
         throw IOException(
-            "没有可用 CDN 补齐源：${lastError?.message ?: "locatedownload 未返回明文 CDN"}",
+            AppStrings.get(
+                R.string.ed_baidu_p2p_no_cdn_source,
+                lastError?.message ?: lastError?.javaClass?.simpleName ?: "no-cdn"
+            ),
             lastError
         )
     }
@@ -485,12 +603,19 @@ class BaiduP2pDownloader(
         if (!key.algorithmMode.equals("CTR", ignoreCase = true) ||
             !key.padding.equals("NoPadding", ignoreCase = true)
         ) {
-            throw IOException("不支持的 P2P 加密参数：${key.algorithmMode}/${key.padding}")
+            throw IOException(
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_crypto_unsupported,
+                    "${key.algorithmMode}/${key.padding}"
+                )
+            )
         }
         if (key.algorithmBit != 256 || key.key.length != 64 || key.algorithmIv.length != 64) {
             throw IOException(
-                "locatedownload 密钥格式不支持：bit=${key.algorithmBit} " +
-                    "key=${key.key.length} iv=${key.algorithmIv.length}"
+                AppStrings.get(
+                    R.string.ed_baidu_p2p_crypto_unsupported,
+                    "bit=${key.algorithmBit} key=${key.key.length} iv=${key.algorithmIv.length}"
+                )
             )
         }
         return BaiduDownloadCrypto.decryptP2pRange(
@@ -507,6 +632,16 @@ class BaiduP2pDownloader(
         val crc = java.util.zip.CRC32()
         crc.update(bytes)
         return crc.value
+    }
+
+    /** `Content-Crc` 解析：纯数字按十进制，`0x` 前缀或含 a-f 按十六进制。 */
+    private fun parseCrc(text: String): Long? {
+        val clean = text.lowercase()
+        return when {
+            clean.startsWith("0x") -> clean.substring(2).toLongOrNull(16)
+            clean.any { it in 'a'..'f' } -> clean.toLongOrNull(16)
+            else -> clean.toLongOrNull()
+        }
     }
 
     private suspend fun rawPost(
@@ -551,17 +686,22 @@ class BaiduP2pDownloader(
                 runCatching { socket.close() }
             }
         }
-        throw IOException("连接 POP 节点失败：$host:$port", lastError)
+        throw IOException(
+            AppStrings.get(R.string.ed_baidu_p2p_connect_failed, "$host:$port"),
+            lastError
+        )
     }
 
     private fun readResponse(input: InputStream, guardBody: Boolean): RawResponse {
         val headerBytes = readHeader(input)
         val headerText = String(headerBytes, Charsets.ISO_8859_1)
         val lines = headerText.split("\r\n")
-        if (lines.isEmpty()) throw IOException("POP 响应为空")
+        if (lines.isEmpty()) {
+            throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
+        }
         val statusParts = lines.first().split(' ')
         val status = statusParts.getOrNull(1)?.toIntOrNull()
-            ?: throw IOException("POP 状态行非法")
+            ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
         val headers = linkedMapOf<String, String>()
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
@@ -575,7 +715,8 @@ class BaiduP2pDownloader(
                 readBody(input, headers).toString(Charsets.UTF_8).trim()
             }.getOrNull().orEmpty().take(120)
             throw IOException(
-                "POP HTTP $status" + detail.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                AppStrings.get(R.string.ed_baidu_p2p_pop_http, status) +
+                    detail.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
             )
         }
         // 只对响应体做低速看门狗，响应头阶段不计入，避免把建连/TLS/首包延迟误判为节点慢。
@@ -634,8 +775,8 @@ class BaiduP2pDownloader(
             val bps = if (elapsedMs <= 0L) Long.MAX_VALUE else total * 1000L / elapsedMs
             if (bps < minBytesPerSecond) {
                 throw SlowNodeException(
-                    "P2P 节点持续低速（${bps / 1024} KiB/s < " +
-                        "${minBytesPerSecond / 1024} KiB/s，已读 $total 字节 / ${elapsedMs}ms），切换节点"
+                    "slow peer ${bps / 1024} KiB/s < ${minBytesPerSecond / 1024} KiB/s " +
+                        "(read=$total t=${elapsedMs}ms)"
                 )
             }
         }
@@ -654,7 +795,9 @@ class BaiduP2pDownloader(
                 readChunked(input)
             headers["content-length"]?.toLongOrNull() != null -> {
                 val length = headers["content-length"]!!.toLong()
-                if (length < 0 || length > Int.MAX_VALUE) throw IOException("POP Content-Length 非法")
+                if (length < 0 || length > Int.MAX_VALUE) {
+                    throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
+                }
                 readExactly(input, length.toInt())
             }
             else -> readLimited(input, 4 * 1024 * 1024)
@@ -667,14 +810,14 @@ class BaiduP2pDownloader(
         val terminator = byteArrayOf('\r'.code.toByte(), '\n'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte())
         while (out.size() < 64 * 1024) {
             val value = input.read()
-            if (value < 0) throw IOException("POP 响应头截断")
+            if (value < 0) throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             out.write(value)
             matched = if (value.toByte() == terminator[matched]) matched + 1 else if (value.toByte() == terminator[0]) 1 else 0
             if (matched == terminator.size) {
                 return out.toByteArray().copyOfRange(0, out.size() - terminator.size)
             }
         }
-        throw IOException("POP 响应头过大")
+        throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
     }
 
     private fun readChunked(input: InputStream): ByteArray {
@@ -682,18 +825,18 @@ class BaiduP2pDownloader(
         while (true) {
             val line = readAsciiLine(input)
             val size = line.substringBefore(';').trim().toIntOrNull(16)
-                ?: throw IOException("POP chunk size 非法")
+                ?: throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             if (size == 0) {
                 // 读取 trailer，直到空行
                 while (readAsciiLine(input).isNotEmpty()) Unit
                 break
             }
             if (size < 0 || out.size() + size > 4 * 1024 * 1024) {
-                throw IOException("POP chunk 过大")
+                throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             }
             out.write(readExactly(input, size))
             if (input.read() != '\r'.code || input.read() != '\n'.code) {
-                throw IOException("POP chunk 结尾非法")
+                throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             }
         }
         return out.toByteArray()
@@ -703,7 +846,7 @@ class BaiduP2pDownloader(
         val out = ByteArrayOutputStream()
         while (out.size() < 4096) {
             val value = input.read()
-            if (value < 0) throw IOException("POP 行截断")
+            if (value < 0) throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             if (value == '\n'.code) {
                 val bytes = out.toByteArray()
                 val length = if (bytes.isNotEmpty() && bytes.last() == '\r'.code.toByte()) bytes.size - 1 else bytes.size
@@ -711,7 +854,7 @@ class BaiduP2pDownloader(
             }
             out.write(value)
         }
-        throw IOException("POP 行过长")
+        throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
     }
 
     private fun readExactly(input: InputStream, length: Int): ByteArray {
@@ -719,7 +862,7 @@ class BaiduP2pDownloader(
         var offset = 0
         while (offset < length) {
             val read = input.read(out, offset, length - offset)
-            if (read <= 0) throw IOException("POP 响应体截断")
+            if (read <= 0) throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
             offset += read
         }
         return out
@@ -731,7 +874,9 @@ class BaiduP2pDownloader(
         while (true) {
             val read = input.read(buffer)
             if (read <= 0) break
-            if (out.size() + read > limit) throw IOException("POP 响应体过大")
+            if (out.size() + read > limit) {
+                throw IOException(AppStrings.get(R.string.ed_baidu_p2p_response_incomplete))
+            }
             out.write(buffer, 0, read)
         }
         return out.toByteArray()

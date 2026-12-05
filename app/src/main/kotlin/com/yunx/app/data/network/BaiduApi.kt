@@ -76,7 +76,14 @@ data class BaiduLocatedownloadInfo(
     val sl: Long,
     val fsl: Long,
     val maxContinuousFailure: Int,
-    val bakRankSliceNum: Int
+    val bakRankSliceNum: Int,
+    /**
+     * 本次签名用的 uid（`gettemplatevariable` 的 uk）。
+     *
+     * 可能为 null：`/api/report/user` 或 `gettemplatevariable` 被风控/改版时，locatedownload
+     * 仍会用抓包常量兜底完成签名，保证 CDN 模式可用；P2P 需要 uid，此时回退 CDN。
+     */
+    val uid: String? = null
 ) {
     /**
      * 明文 CDN 候选：HTTP Range 可以直接写盘，不需要在下载器里再做一层 AES 解密。
@@ -124,6 +131,12 @@ class BaiduApi(
 
     /** Cookie -> UID/uinfo/sk；uinfo 只在内存里缓存，不落库、不打印。 */
     private val identityCache = ConcurrentHashMap<String, BaiduIdentity>()
+
+    /** locatedownload 的签名材料：sk 可能为空（uinfo 取不到时的降级形态）。 */
+    private data class BaiduSigningMaterial(val uid: String, val sk: ByteArray)
+
+    /** Cookie -> uid；CDN 模式只需要 uid 就能签名，不必依赖 `/api/report/user`。 */
+    private val signingUidCache = ConcurrentHashMap<String, String>()
 
     // ---------- 账号 ----------
 
@@ -236,10 +249,30 @@ class BaiduApi(
 
     private suspend fun identity(cookie: String): BaiduIdentity? {
         identityCache[cookie]?.let { return it }
-        val uid = fetchUid(cookie) ?: return null
+        // uid 命中即缓存：即便 uinfo 失败，locatedownload 的降级签名也能直接复用，不再重复请求。
+        val uid = signingUidCache[cookie]
+            ?: fetchUid(cookie)?.also { signingUidCache[cookie] = it }
+            ?: return null
         val uinfo = fetchUinfo(cookie) ?: return null
         val sk = BaiduDownloadCrypto.decodeUinfo(uinfo, uid) ?: return null
         return BaiduIdentity(uid, uinfo, sk).also { identityCache[cookie] = it }
+    }
+
+    /**
+     * locatedownload 的签名材料（允许降级）。
+     *
+     * ★ CDN 模式不能因为 `/api/report/user` 被风控或改版就整条下载失败：完整 identity 需要
+     *   uid + uinfo，而 uinfo 只影响 rand 里的 sk；取不到时用空 sk 继续按当前账号/时间/devuid
+     *   动态派发 rand，CDN 链路仍然可用。
+     * ★ 连 uid 都取不到（`gettemplatevariable` 也失败）时返回 null，由
+     *   [fetchLocatedownloadInfo] 使用抓包常量兜底，绝不把「身份接口失败」升级成「无法下载」。
+     */
+    private suspend fun signingMaterial(cookie: String): BaiduSigningMaterial? {
+        identity(cookie)?.let { return BaiduSigningMaterial(it.uid, it.sk) }
+        val uid = signingUidCache[cookie]
+            ?: fetchUid(cookie)?.takeIf { it.isNotBlank() }?.also { signingUidCache[cookie] = it }
+            ?: return null
+        return BaiduSigningMaterial(uid, ByteArray(0))
     }
 
     /**
@@ -605,25 +638,27 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         val wantP2p = !forceCdn && downloadModeProvider() == BaiduConstants.DOWNLOAD_MODE_P2P
         if (!wantP2p || fsId.isBlank()) {
             return@withContext cdn
-                ?: throw BaiduApiException("未返回可用明文 CDN 下载链接")
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_no_cdn_link))
         }
-        val account = identity(cookie)
-        if (account == null) {
+        // P2P 只需要 uid：Seed/TPDATA 的身份字段和 /cms/fgid 都用它，
+        // 不要求 `/api/report/user` 的 uinfo（那条接口被风控时 CDN 已可正常使用）。
+        val uid = info.uid
+        if (uid.isNullOrBlank()) {
             DiagnosticLog.warn(
                 DiagnosticLog.NETWORK, "baidu_p2p_fallback",
-                "无法取得 uid/uinfo，已回退 CDN"
+                "无法取得 uid，已回退 CDN"
             )
             return@withContext cdn
-                ?: throw BaiduApiException("获取百度下载身份失败，请重新登录")
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_identity_failed))
         }
-        val fgid = fetchFgid(account.uid, fsId, path, cookie)
+        val fgid = fetchFgid(uid, fsId, path, cookie)
         if (fgid == null) {
             DiagnosticLog.warn(
                 DiagnosticLog.NETWORK, "baidu_p2p_fallback",
                 "fgid 查询失败，已回退 CDN"
             )
             return@withContext cdn
-                ?: throw BaiduApiException("百度 P2P 资源初始化失败，且没有可回退的 CDN 链接")
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_resource_failed))
         }
         val size = fileSize.takeIf { it > 0L } ?: fgid.size
         if (size <= 0L) {
@@ -632,7 +667,7 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
                 "文件大小未知，已回退 CDN"
             )
             return@withContext cdn
-                ?: throw BaiduApiException("百度 P2P 缺少文件大小")
+                ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_p2p_size_unknown))
         }
         val (devuid, deviceId) = deviceIdentity(cookie)
         val keys = info.encryptKeyList.ifEmpty {
@@ -641,7 +676,7 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         BaiduP2pSpec(
             fgid = fgid.fgid,
             fsId = fsId,
-            uid = account.uid,
+            uid = uid,
             path = path,
             fileSize = size,
             encryptKeys = keys,
@@ -675,18 +710,31 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         cookie: String
     ): BaiduLocatedownloadInfo {
         val bduss = cookieValue(cookie, "BDUSS")
-            ?: throw BaiduApiException("百度登录态缺少 BDUSS，请重新登录")
-        val account = identity(cookie)
-            ?: throw BaiduApiException("获取百度下载身份失败，请重新登录")
+            ?: throw BaiduApiException(AppStrings.get(R.string.e1_baidu_missing_bduss))
         val time = System.currentTimeMillis() / 1000
-        val (devuid, deviceId) = deviceIdentity(cookie)
-        val rand = BaiduDownloadCrypto.makeRand(
-            bduss = bduss,
-            uid = account.uid,
-            sk = account.sk,
-            time = time,
-            devuid = devuid
-        )
+        // ★ 签名允许逐级降级，CDN 模式绝不因身份接口失败而整体不可用：
+        //   完整 identity（uid + uinfo -> sk）→ 空 sk（仅缺 uinfo）→ 抓包常量（连 uid 都没有）。
+        val signing = signingMaterial(cookie)
+        val (devuid, deviceId) = if (signing != null) {
+            deviceIdentity(cookie)
+        } else {
+            LEGACY_DEVUID to LEGACY_DEVICE_ID
+        }
+        val rand = if (signing != null) {
+            BaiduDownloadCrypto.makeRand(
+                bduss = bduss,
+                uid = signing.uid,
+                sk = signing.sk,
+                time = time,
+                devuid = devuid
+            )
+        } else {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_locatedownload_degraded",
+                "无法取得 uid，locatedownload 使用抓包常量兜底签名"
+            )
+            LEGACY_LOCATEDOWNLOAD_RAND
+        }
         val params = linkedMapOf(
             "ant" to "1",
             "app_id" to BaiduConstants.APP_ID,
@@ -765,7 +813,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
             sl = json.optLong("sl", 120L),
             fsl = json.optLong("fsl", -1L),
             maxContinuousFailure = rankParam?.optInt("max_continuous_failure", 5) ?: 5,
-            bakRankSliceNum = rankParam?.optInt("bak_rank_slice_num", 30) ?: 30
+            bakRankSliceNum = rankParam?.optInt("bak_rank_slice_num", 30) ?: 30,
+            uid = signing?.uid
         )
     }
 
@@ -1185,5 +1234,16 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
 
         /** 翻页硬上限：防止服务端忽略偏移导致死循环 */
         const val LIST_MAX_PAGES = 100
+
+        /**
+         * locatedownload 的抓包常量兜底。
+         *
+         * ★ 仅在连 uid 都取不到（`gettemplatevariable` 也失败）时使用：这是本 PR 之前
+         *   一直沿用的固定值，服务端接受，但长期使用会提高风控概率，因此只作为最后一道兜底，
+         *   正常路径的 rand/devuid/deviceid 全部按当前登录态动态生成。
+         */
+        const val LEGACY_LOCATEDOWNLOAD_RAND = "5ed606e9da222cde0474cdf70eda884b"
+        const val LEGACY_DEVUID = "0F1E9FC2E084472DA5A61C4CF4C759AF"
+        const val LEGACY_DEVICE_ID = "348642637967375013"
     }
 }

@@ -58,9 +58,6 @@ object BaiduConstants {
     /** 临时转存目录名（对齐抓包） */
     const val TEMP_DIR_NAME = "YunX临时转存"
 
-    /** 登录态不完整的统一提示（errno=-6 时拼在接口错误后面） */
-    const val INCOMPLETE_LOGIN_HINT = "登录态不完整或已失效，请重新登录百度网盘"
-
     /** 下载方式：只使用 locatedownload 返回的 CDN/HTTP 直链 */
     const val DOWNLOAD_MODE_CDN = "cdn"
 
@@ -71,21 +68,15 @@ object BaiduConstants {
     const val UA_P2SP =
         "netdisk;P2SP;3.0.20.242;netdisk;8.9.7.101;PC;PC-Windows;10.0.19045;WindowsBaiduYunGuanJia"
 
-    /** Seed 查询接口；uk 由调用方追加 */
-    const val P2P_SEED_URL = "http://nj.t.bcsp2p.baidu.com/seed"
-
     /**
-     * POP 节点查询接口。
+     * Seed 查询接口；uk 由调用方追加。
      *
-     * 抓包走的是默认 80 端口；旧常量里的 8827 作为第二候选保留，
-     * 由下载器在首个地址不可用时自动回退。
+     * ★ 信任边界：该通道是**明文 HTTP**，Seed 响应没有签名/完整性保护（只有 CRC32 包校验）。
+     *   因此节点地址必须经 [BaiduP2pAddressPolicy] 过滤（只允许公网 IPv4），
+     *   数据面分片必须通过 `Content-Crc` / `Content-MD5` 校验，未覆盖区间只用 locatedownload
+     *   下发、PSIGN 签名的 https CDN 直链补齐。
      */
-    const val P2P_POP_QUERY_URL =
-        "http://nj.t.bcsp2p.baidu.com/pop/query_pop?pop_type=7&version=3.0.20.242"
-
-    /** POP 查询备用端口（部分网络只开放 8827）。 */
-    const val P2P_POP_QUERY_URL_ALT =
-        "http://nj.t.bcsp2p.baidu.com:8827/pop/query_pop?pop_type=7&version=3.0.20.242"
+    const val P2P_SEED_URL = "http://nj.t.bcsp2p.baidu.com/seed"
 
     /** P2P 内核协议版本 */
     const val P2P_SDK_VERSION = "3.0.20.242"

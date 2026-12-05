@@ -39,13 +39,6 @@ object BaiduP2pProto {
         val peerCount: Int get() = peers.size + relayCount
     }
 
-    data class PopNode(
-        val nodeId: String,
-        val ip: String,
-        val port: Int,
-        val url: String
-    )
-
     /**
      * Seed `peer_resource` 的数据面节点。
      *
@@ -184,24 +177,6 @@ object BaiduP2pProto {
         )
     }
 
-    fun parsePopNodes(bytes: ByteArray): List<PopNode> {
-        val reader = Reader(bytes)
-        val nodes = mutableListOf<PopNode>()
-        while (!reader.done) {
-            val tag = reader.varint()
-            val field = (tag ushr 3).toInt()
-            when (tag and 7L) {
-                0L -> reader.varint() // num
-                2L -> {
-                    val value = reader.bytes()
-                    if (field == 2) parsePopNode(value)?.let(nodes::add)
-                }
-                else -> reader.skip(tag and 7L)
-            }
-        }
-        return nodes
-    }
-
     private fun commonHeader(
         cmdType: Int,
         peerId: ByteArray,
@@ -218,45 +193,6 @@ object BaiduP2pProto {
         varint(8, 1L)
         uid.toLongOrNull()?.let { varint(9, it) }
     }.toByteArray()
-
-    private fun parsePopNode(bytes: ByteArray): PopNode? {
-        val reader = Reader(bytes)
-        var nodeId = ""
-        var ipValue = 0L
-        var port = 0
-        var url = ""
-        while (!reader.done) {
-            val tag = reader.varint()
-            val field = (tag ushr 3).toInt()
-            when (tag and 7L) {
-                0L -> {
-                    val value = reader.varint()
-                    when (field) {
-                        2 -> ipValue = value
-                        3 -> port = value.toInt()
-                    }
-                }
-                2L -> {
-                    val value = reader.bytes()
-                    when (field) {
-                        1 -> nodeId = String(value, Charsets.UTF_8)
-                        4 -> url = String(value, Charsets.UTF_8)
-                    }
-                }
-                else -> reader.skip(tag and 7L)
-            }
-        }
-        if (ipValue == 0L || port <= 0 || port > 65535) return null
-        val ip = (ipValue and 0xFFFFFFFFL).let { value ->
-            buildString {
-                append((value ushr 24) and 0xFF).append('.')
-                append((value ushr 16) and 0xFF).append('.')
-                append((value ushr 8) and 0xFF).append('.')
-                append(value and 0xFF)
-            }
-        }
-        return PopNode(nodeId = nodeId, ip = ip, port = port, url = url)
-    }
 
     private fun parsePeerNode(bytes: ByteArray): PeerNode? {
         val reader = Reader(bytes)

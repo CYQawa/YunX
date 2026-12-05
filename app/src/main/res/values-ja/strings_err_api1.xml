@@ -94,4 +94,11 @@
     <string name="e1_115_download_protocol_key_16">115 のダウンロードプロトコルは 16 バイトのキーを要求します</string>
     <string name="e1_115_download_response_length">115 のダウンロード応答の長さが異常です</string>
     <string name="e1_115_download_missing_rsa_sep">115 のダウンロード応答に RSA 区切りがありません</string>
+
+    <!-- 百度 locatedownload / P2P 身份降级（PR#240 评审修复） -->
+    <string name="e1_baidu_missing_bduss">Baidu のログイン状態に BDUSS がありません。再ログインしてください</string>
+    <string name="e1_baidu_no_cdn_link">Baidu から利用可能な平文 CDN ダウンロードリンクが返されませんでした</string>
+    <string name="e1_baidu_p2p_identity_failed">Baidu P2P の ID を取得できず、フォールバックできる CDN リンクもありません</string>
+    <string name="e1_baidu_p2p_resource_failed">Baidu P2P リソースの初期化に失敗し、フォールバックできる CDN リンクもありません</string>
+    <string name="e1_baidu_p2p_size_unknown">Baidu P2P のファイルサイズが不明で、フォールバックできる CDN リンクもありません</string>
 </resources>
