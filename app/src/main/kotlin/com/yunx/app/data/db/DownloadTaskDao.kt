@@ -23,11 +23,82 @@ import androidx.room.Insert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * 下载页列表的**轻量投影**：不含 [DownloadTaskEntity] 里的 5 个大字段
+ * （`requestHeadersJson` / `altSourcesJson` / `mergeAudioUrl` / `mergeAudioHeadersJson` / `motionUrl`）。
+ *
+ * ★ 为什么需要它（issue #306）：下载页用 `SELECT *` 一次性拉全部任务时，这些 JSON/直链字段
+ *   单行就有数 KB（Cookie 头、多源直链、音轨头）。历史任务累积到几百条后，SQLite 的
+ *   CursorWindow（默认 2MB）扩容失败会抛
+ *   `IllegalStateException: Couldn't read row N, col 1 from CursorWindow`，直接把主进程打崩。
+ *   列表只展示进度/状态/文件名，大字段在真正需要时按 id 单独取（[DownloadTaskDao.get]）。
+ */
+data class DownloadTaskSummary(
+    val id: Long,
+    val url: String,
+    val fileName: String,
+    val totalSize: Long,
+    val downloadedSize: Long,
+    val status: Int,
+    val errorMsg: String,
+    val savePath: String,
+    val chunkCount: Int,
+    val plannedTotalSize: Long,
+    val cleanupId: String,
+    val platform: String,
+    val engineTaskId: String,
+    val audioOnly: Boolean,
+    val avgSpeed: Long,
+    val createTime: Long
+) {
+    /**
+     * 还原成 UI 使用的 [DownloadTaskEntity]。
+     *
+     * 大字段一律留空：下载执行链路只从 [DownloadTaskDao.get] 读完整行，不会消费这里的结果。
+     * 界面需要的 `url` 仍保留（复制直链、磁力任务识别）。
+     */
+    fun toUiEntity(): DownloadTaskEntity = DownloadTaskEntity(
+        id = id,
+        url = url,
+        fileName = fileName,
+        totalSize = totalSize,
+        downloadedSize = downloadedSize,
+        status = status,
+        errorMsg = errorMsg,
+        savePath = savePath,
+        chunkCount = chunkCount,
+        plannedTotalSize = plannedTotalSize,
+        cleanupId = cleanupId,
+        platform = platform,
+        engineTaskId = engineTaskId,
+        audioOnly = audioOnly,
+        avgSpeed = avgSpeed,
+        createTime = createTime
+    )
+}
+
 @Dao
 interface DownloadTaskDao {
 
-    @Query("SELECT * FROM download_task ORDER BY createTime DESC")
-    fun observeAll(): Flow<List<DownloadTaskEntity>>
+    /**
+     * 下载页任务流：显式列名，**不读** 5 个大字段。
+     *
+     * ★ 不要改回 `SELECT *`：issue #306 的 CursorWindow NO_MEMORY 崩溃就是这样触发的。
+     */
+    @Query(
+        "SELECT id, url, fileName, totalSize, downloadedSize, status, errorMsg, savePath, " +
+            "chunkCount, plannedTotalSize, cleanupId, platform, engineTaskId, audioOnly, " +
+            "avgSpeed, createTime FROM download_task ORDER BY createTime DESC"
+    )
+    fun observeSummaries(): Flow<List<DownloadTaskSummary>>
+
+    /** 兜底查询：投影仍放不下时（历史任务以千计时）只取最近 [limit] 条，保证列表能渲染。 */
+    @Query(
+        "SELECT id, url, fileName, totalSize, downloadedSize, status, errorMsg, savePath, " +
+            "chunkCount, plannedTotalSize, cleanupId, platform, engineTaskId, audioOnly, " +
+            "avgSpeed, createTime FROM download_task ORDER BY createTime DESC LIMIT :limit"
+    )
+    fun observeRecentSummaries(limit: Int): Flow<List<DownloadTaskSummary>>
 
     @Insert
     suspend fun insert(task: DownloadTaskEntity): Long
