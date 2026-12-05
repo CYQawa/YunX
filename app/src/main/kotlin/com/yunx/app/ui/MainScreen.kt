@@ -805,6 +805,13 @@ fun MainScreen(
             detailedNamingProvider = { settings.mediaNamingDetailed },
             // 批量下载是否新建文件夹（默认开=原有行为；关=平铺到默认目录）
             batchFolderProvider = { settings.batchDownloadFolderEnabled },
+            // GitHub 下载镜像：与「关于 → 网络与更新」里的设置保持一致（留空用内置默认）。
+            // ★ 之前这里没注入，GitHub 文件下载始终用内置默认镜像，用户在设置里换镜像只影响
+            //   APK 更新下载；内置镜像不可达时（issue #269 的 0%），用户没有任何可切换的入口。
+            mirrorPrefixProvider = {
+                settings.githubMirrorPrefix?.takeIf { it.isNotBlank() }
+                    ?: UpdateChecker.MIRROR_PREFIX
+            },
             // 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）
             videoParseRepository = videoParseRepository
         )
