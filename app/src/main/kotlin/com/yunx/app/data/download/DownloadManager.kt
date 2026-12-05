@@ -40,6 +40,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -1098,6 +1099,13 @@ class DownloadManager(
         // 用户主动暂停：保活立刻收尾，前台服务/WakeLock 不再为它保持
         if (engineKeepAliveIds.remove(id)) onTaskFinished()
         scope.launch {
+            // 已完成/已失败的任务不能被「暂停」覆盖（与 pause() 同一原因，见 issue #245）
+            val t = dao.get(id) ?: return@launch
+            if (t.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                t.status == DownloadTaskEntity.STATUS_FAILED
+            ) {
+                return@launch
+            }
             runCatching { withContext(Dispatchers.IO) { GopeedEngine.pauseTask(engineId) } }
                 .onFailure { Log.e(TAG, "引擎暂停失败：id=$id ${it.message}", it) }
             dao.updateStatus(id, DownloadTaskEntity.STATUS_PAUSED)
@@ -1275,8 +1283,16 @@ class DownloadManager(
                         (it.name.startsWith("seg_") && it.name.endsWith(".part"))
                 }
                 ?.sumOf { it.length() } ?: 0L
-            val t = dao.get(id)
-            if (t != null && real > t.downloadedSize) {
+            val t = dao.get(id) ?: return@launch
+            // ★ 已完成/已失败的任务不能被「暂停」覆盖：点击暂停时任务恰好刚收尾，旧逻辑会把
+            //   COMPLETED 改写成 PAUSED。而删除对话框只在 COMPLETED 时才提供「同时删除本地文件」，
+            //   用户删掉任务后已保存的文件留在下载目录，重新下载同名文件就会多出一份（issue #245）。
+            if (t.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                t.status == DownloadTaskEntity.STATUS_FAILED
+            ) {
+                return@launch
+            }
+            if (real > t.downloadedSize) {
                 dao.updateProgress(id, DownloadTaskEntity.STATUS_PAUSED, real, t.totalSize)
             } else {
                 dao.updateStatus(id, DownloadTaskEntity.STATUS_PAUSED)
@@ -2595,7 +2611,7 @@ class DownloadManager(
         // 全量 SHA-256（设置项，默认关）：合并这一遍本来就在读所有字节，顺带算掉即可，不额外读盘。
         // ★ 只在「下载调试」开着时才算：摘要只写进调试日志，调试关着算它没有任何去处（设置页也把该开关藏了）
         val fullShaEnabled = settings.downloadDebug && settings.fullFileSha256
-        val savedPath = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             // ★ 扩展名以真实文件头为准：微信等平台的格式参数常与真实字节不符（.jpg 实际是 PNG/WebP），
             //   保存前按魔数纠正，并把纠正后的名字回写数据库，界面上看到的才是能打开的文件名。
             val finalName = MediaTypeSniffer.correctImageName(chunkFiles.firstOrNull(), fileName)
@@ -2605,6 +2621,7 @@ class DownloadManager(
             }
             val dest = DownloadSaver.openDestination(context, finalName, saveDirProvider())
                 ?: throw IllegalStateException(AppStrings.get(R.string.ed_create_target_failed))
+            var committed = false
             try {
                 val out = dest.open() ?: throw IllegalStateException(AppStrings.get(R.string.ed_open_target_failed))
                 val fullDigest = if (fullShaEnabled) MessageDigest.getInstance("SHA-256") else null
@@ -2639,36 +2656,44 @@ class DownloadManager(
                     throw IllegalStateException(AppStrings.get(R.string.ed_size_check_failed, total, written))
                 }
                 dest.commit()
-                dest.path
+                committed = true
+                // ★ 文件已 commit 落盘，后续记账必须不可取消：若此时点「暂停」，协程取消会让
+                //   completeWithAvg 来不及写 savePath，任务停在 PAUSED 且库里没有本地文件路径 ——
+                //   删除任务时无法连带删文件，重新下载同名文件就会多出一份（issue #245）。
+                withContext(NonCancellable) {
+                    completeWithAvg(id, dest.path, total)
+                    Log.d(TAG, "finishDownload: id=$id 下载完成 savedPath=${dest.path} size=$total")
+                    DiagnosticLog.log(
+                        DiagnosticLog.DOWNLOAD, "task_complete", taskId = id, status = "completed", size = total,
+                        summary = "合并完成 path=${dest.path} 分片数=${chunkFiles.size}"
+                    )
+                    // 终态通知：完成后流体云先显示「下载完成」胶囊，随后转为可划掉的普通通知
+                    DownloadService.notifyResult(
+                        context, id, fileName, success = true, promote = showSpeedProvider()
+                    )
+                    taskCallbacks.remove(id)?.let { cb ->
+                        runCatching { cb() }
+                    }
+                    _stats.update { it - id }
+                    chunkDir.deleteRecursively()
+                    DownloadDebugLog.record(
+                        id, "清理临时文件",
+                        "分片已随合并边写边删；删除分片目录 ${chunkDir.name}（${chunkFiles.size} 片）"
+                    )
+                }
             } catch (e: Exception) {
-                // 失败（含 ENOSPC）/取消：删掉半成品，否则残留数据会一直占空间，重试时空间只减不增
-                dest.abort()
-                DownloadDebugLog.record(
-                    id, "合并失败",
-                    "${e.message ?: e.javaClass.simpleName}（已删除半成品，分片保留可重试）"
-                )
+                // 失败（含 ENOSPC）/取消：删掉半成品，否则残留数据会一直占空间，重试时空间只减不增。
+                // ★ 已 commit 的文件是完整的，绝不能 abort（后续记账出错时也不该删用户文件）。
+                if (!committed) {
+                    dest.abort()
+                    DownloadDebugLog.record(
+                        id, "合并失败",
+                        "${e.message ?: e.javaClass.simpleName}（已删除半成品，分片保留可重试）"
+                    )
+                }
                 throw e
             }
         }
-        completeWithAvg(id, savedPath, total)
-        Log.d(TAG, "finishDownload: id=$id 下载完成 savedPath=$savedPath size=$total")
-        DiagnosticLog.log(
-            DiagnosticLog.DOWNLOAD, "task_complete", taskId = id, status = "completed", size = total,
-            summary = "合并完成 path=$savedPath 分片数=${chunkFiles.size}"
-        )
-        // 终态通知：完成后流体云先显示「下载完成」胶囊，随后转为可划掉的普通通知
-        DownloadService.notifyResult(
-            context, id, fileName, success = true, promote = showSpeedProvider()
-        )
-        taskCallbacks.remove(id)?.let { cb ->
-            runCatching { cb() }
-        }
-        _stats.update { it - id }
-        chunkDir.deleteRecursively()
-        DownloadDebugLog.record(
-            id, "清理临时文件",
-            "分片已随合并边写边删；删除分片目录 ${chunkDir.name}（${chunkFiles.size} 片）"
-        )
     }
 
     /**
