@@ -71,6 +71,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 控制中心磁贴长按：直接打开应用（不设该 filter 时长按会弹系统应用信息页） -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <!-- ============================ 深链接（按平台注册，可在设置里逐个关掉） ============================
