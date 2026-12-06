@@ -181,6 +181,7 @@
 
     <!-- ================= 其它 ================= -->
     <string name="dl_snack_redownload_added">已重新加入下载</string>
+    <string name="dl_snack_added">已加入下载</string>
     <string name="dl_snack_url_expired">直链已过期，请重新获取下载链接</string>
     <string name="dl_engine_concurrency_apply_failed">下载引擎并发上限下发失败，重启引擎后生效</string>
 
@@ -205,4 +206,7 @@
     <!-- 通用分隔符 -->
     <string name="dl_separator"> · </string>
     <string name="dl_unknown_progress">…</string>
+
+    <!-- 控制中心快捷磁贴 -->
+    <string name="dl_tile_label">云析下载</string>
 </resources>
