@@ -181,6 +181,7 @@
 
     <!-- ================= 其它 ================= -->
     <string name="dl_snack_redownload_added">已重新加入下载</string>
+    <string name="dl_snack_added">已加入下载</string>
     <string name="dl_snack_url_expired">直链已过期，请重新获取下载链接</string>
     <string name="dl_engine_concurrency_apply_failed">下载引擎并发上限下发失败，重启引擎后生效</string>
 

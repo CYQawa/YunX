@@ -181,6 +181,7 @@
 
     <!-- ================= その他 ================= -->
     <string name="dl_snack_redownload_added">ダウンロードに再追加しました</string>
+    <string name="dl_snack_added">ダウンロードに追加しました</string>
     <string name="dl_snack_url_expired">直リンクの有効期限が切れました。ダウンロードリンクを再取得してください</string>
     <string name="dl_engine_concurrency_apply_failed">エンジンの並列上限の配信に失敗しました。エンジン再起動後に有効になります</string>
 

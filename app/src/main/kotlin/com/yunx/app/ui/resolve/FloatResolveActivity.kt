@@ -137,6 +137,8 @@ import com.yunx.app.ui.viewmodel.Pan123CloudViewModel
 import com.yunx.app.ui.viewmodel.QuarkCloudViewModel
 import com.yunx.app.ui.viewmodel.UCCoudViewModel
 import com.yunx.app.ui.viewmodel.XunleiCloudViewModel
+import com.yunx.app.ui.tile.TileIntentRouter
+import com.yunx.app.ui.tile.TileTarget
 import kotlinx.coroutines.flow.map
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.ui.items.logoRes
@@ -155,6 +157,11 @@ class FloatResolveActivity : ComponentActivity() {
 
     // 窗口获焦与前台触发器：通知栏收起完毕、窗口真正取得焦点后触发剪贴板检测
     private val focusTrigger = mutableStateOf(0)
+
+    // 应用内语言：与 MainActivity/CrashActivity 同款，在 Context 建立前替换 Configuration
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.yunx.app.ui.theme.LocaleController.wrap(newBase))
+    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -186,7 +193,7 @@ class FloatResolveActivity : ComponentActivity() {
                         viewModel.consumeDownloadStarted()
                         Toast.makeText(
                             this@FloatResolveActivity,
-                            getString(R.string.dl_snack_redownload_added),
+                            getString(R.string.dl_snack_added),
                             Toast.LENGTH_SHORT
                         ).show()
                         finish()
@@ -233,6 +240,18 @@ fun FloatResolveScreen(
         if (uiState !is ResolveUiState.Detail) expandedFileFid = null
     }
 
+    // 系统返回键/返回手势：浮窗内逐级返回（转存选择器→列表→输入页），仅输入页时退出浮窗
+    val interceptBack = uiState is ResolveUiState.Detail ||
+        uiState is ResolveUiState.Video ||
+        uiState is ResolveUiState.Loading
+    androidx.activity.compose.BackHandler(enabled = interceptBack) {
+        when {
+            viewModel.saveTarget != null -> viewModel.dismissSave()
+            uiState is ResolveUiState.Detail -> viewModel.navigateBack()
+            else -> viewModel.backToInput()
+        }
+    }
+
     // 剪贴板检测核心函数：前台有焦点时读取
     val detectClipboard: () -> Unit = {
         val enabled = SettingsRepository(context).clipboardSuggestEnabled
@@ -242,13 +261,8 @@ fun FloatResolveScreen(
                 val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }
                     ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
                 if (!text.isNullOrBlank() && text != link && text != ignoredClipboard) {
-                    if (ShareLinkParser.parse(text) != null ||
-                        GitHubLinkParser.parse(text) != null ||
-                        VideoLinkParser.looksLikeVideoLink(text) ||
-                        C139KoulingParser.parse(text) != null ||
-                        com.yunx.app.data.network.XunleiKouling.looksLikeKouling(text) ||
-                        com.yunx.app.data.download.MagnetLink.isMagnet(text)
-                    ) {
+                    // 统一走 TileIntentRouter 分流：仅解析类链接（网盘/视频/GitHub/口令）弹建议卡片
+                    if (TileIntentRouter.target(text) is TileTarget.Resolve) {
                         clipboardSuggestion = text
                     }
                 }
@@ -491,7 +505,7 @@ private fun FloatInputContent(
                     shareParsed != null -> shareParsed.platform.displayName
                     c139Parsed != null -> SharePlatform.C139.displayName
                     isXunlei -> SharePlatform.XUNLEI.displayName
-                    com.yunx.app.data.download.MagnetLink.isMagnet(suggestion) -> "磁力链接"
+                    com.yunx.app.data.download.MagnetLink.isMagnet(suggestion) -> stringResource(R.string.rs_platform_magnet)
                     else -> stringResource(R.string.rs_platform_generic)
                 }
                 val platformLogo = when {

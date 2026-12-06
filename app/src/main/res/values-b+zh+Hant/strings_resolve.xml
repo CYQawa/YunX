@@ -32,6 +32,7 @@
     <string name="rs_platform_ilanzou">藍奏雲優享版</string>
     <string name="rs_platform_lanzou">藍奏雲</string>
     <string name="rs_platform_generic">網盤</string>
+    <string name="rs_platform_magnet">磁力連結</string>
 
     <!-- 平台短名（主頁捷徑色塊） -->
     <string name="rs_short_quark">夸克</string>

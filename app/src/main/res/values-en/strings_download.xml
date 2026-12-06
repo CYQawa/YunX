@@ -181,6 +181,7 @@
 
     <!-- ================= Others ================= -->
     <string name="dl_snack_redownload_added">Added to downloads again</string>
+    <string name="dl_snack_added">Added to downloads</string>
     <string name="dl_snack_url_expired">The direct link has expired; please get a new download link</string>
     <string name="dl_engine_concurrency_apply_failed">Failed to push the engine\'s concurrency limit; it takes effect after the engine restarts</string>
 

@@ -181,6 +181,7 @@
 
     <!-- ================= Autres ================= -->
     <string name="dl_snack_redownload_added">Ajouté de nouveau aux téléchargements</string>
+    <string name="dl_snack_added">Ajouté aux téléchargements</string>
     <string name="dl_snack_url_expired">Le lien direct a expiré ; veuillez obtenir un nouveau lien de téléchargement</string>
     <string name="dl_engine_concurrency_apply_failed">Échec de l\'envoi de la limite de parallélisme du moteur ; prend effet après le redémarrage du moteur</string>
 

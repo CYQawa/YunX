@@ -2542,8 +2542,8 @@ class ResolveViewModel(
                 val lanzouAccount = LanzouAccountRepository(db.lanzouAccountDao(), lanzouApi)
                 val lanzouResolve = LanzouResolveRepository(lanzouApi)
 
-                val videoParseRepo = VideoParseRepository(VideoAccountRepository(db.videoAccountDao()))
-                val githubApi = GitHubApi()
+                val videoParseRepo = VideoParseRepository(VideoAccountRepository(db.videoAccountDao()), settings)
+                val githubApi = GitHubApi(tokenProvider = { com.yunx.app.data.network.GitHubTokenStore.getToken(appContext) })
 
                 return Factory(
                     accountRepository = quarkAccount,
@@ -2572,6 +2572,8 @@ class ResolveViewModel(
                     noSaveDownloadProvider = { settings.quarkNoSaveDownload },
                     multiAccountDownloadProvider = { settings.multiAccountDownload },
                     multiSourceDownloadProvider = { settings.multiSourceActive() },
+                    detailedNamingProvider = { settings.mediaNamingDetailed },
+                    batchFolderProvider = { settings.batchDownloadFolderEnabled },
                     videoParseRepository = videoParseRepo
                 )
             }
