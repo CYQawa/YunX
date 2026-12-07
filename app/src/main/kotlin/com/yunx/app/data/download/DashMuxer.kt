@@ -79,6 +79,11 @@ object DashMuxer {
             return false
         }
         try {
+            // ★ 哔哩哔哩 4K/8K 的杜比视界轨 mime 是 video/dolby-vision，MPEG4Writer 不认，addTrack
+            //   会抛 IllegalStateException → 合轨失败 → 上层自动重试 → 用户看到「下完了又从头下一遍」。
+            //   杜比视界就是 HEVC/AVC + RPU 元数据，改写回标准 mime 即可原样封装（见 DashVideoMime）。
+            applyMuxableMime(video.format)
+            applyMuxableMime(audio.format)
             val videoTrack = muxer.addTrack(video.format)
             val audioTrack = muxer.addTrack(audio.format)
             // 竖屏视频把旋转角写进 moov（MediaMuxer 只认 start 前的 setOrientationHint）
@@ -99,7 +104,15 @@ object DashMuxer {
             )
             return ok
         } catch (e: Throwable) {
-            Log.e(TAG, "DashMuxer: 合轨失败 ${e.message}", e)
+            // 把两条轨的 mime 一并打出来：合轨失败九成是「封装器不认某个 mime」或轨道不配套，
+            // 只看异常 message（Failed to add the track to the muxer）根本判断不出是哪种
+            Log.e(
+                TAG,
+                "DashMuxer: 合轨失败 ${e.message} " +
+                    "video=${runCatching { video.format.getString(MediaFormat.KEY_MIME) }.getOrNull()} " +
+                    "audio=${runCatching { audio.format.getString(MediaFormat.KEY_MIME) }.getOrNull()}",
+                e
+            )
             return false
         } finally {
             runCatching { muxer.release() }
@@ -147,6 +160,7 @@ object DashMuxer {
             // 所有轨道必须在 start() 之前登记完
             for (index in 0 until trackCount) {
                 val track = selectTrackAt(input, index) ?: continue
+                applyMuxableMime(track.format)
                 val muxerIndex = muxer.addTrack(track.format)
                 tracks += track to muxerIndex
                 if (track.format.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
@@ -178,6 +192,25 @@ object DashMuxer {
             // 失败产物不留半成品（同 mux）
             if (!outFile.exists() || outFile.length() == 0L) runCatching { outFile.delete() }
         }
+    }
+
+    /**
+     * 把轨道 mime 改写成 [MediaMuxer] 认的值（目前只处理杜比视界，见 [DashVideoMime]）。
+     *
+     * 只改 format 里的 mime 字符串，样本数据不动、也不影响 [MediaExtractor] 的读取
+     * （抽取器在 selectTrack 时就已经按自己的配置解析，不再看这个字段）。
+     */
+    private fun applyMuxableMime(format: MediaFormat) {
+        val current = runCatching { format.getString(MediaFormat.KEY_MIME) }.getOrNull() ?: return
+        val csd0 = runCatching {
+            format.getByteBuffer("csd-0")?.let { buffer ->
+                ByteArray(buffer.remaining()).also { buffer.get(it) }
+            }
+        }.getOrNull()
+        val fixed = DashVideoMime.muxable(current, csd0) ?: return
+        if (fixed == current) return
+        runCatching { format.setString(MediaFormat.KEY_MIME, fixed) }
+        Log.w(TAG, "DashMuxer: 轨道 mime $current → $fixed（系统封装器不支持原值，按码流等价改写）")
     }
 
     /** 抽出 [file] 的第 [index] 条轨道（已 selectTrack）；失败返回 null 并释放抽取器 */
