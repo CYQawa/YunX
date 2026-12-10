@@ -30,7 +30,8 @@ internal object DownloadPathPolicy {
         if (normalized.startsWith('/')) return null
 
         val rawParts = normalized.split('/')
-        if (rawParts.any { it == "." || it == ".." }) return null
+        // 按 trim 后判断：sanitizeName 会 trim 每一段，" .. " 净化后就是 ".."
+        if (rawParts.any { it.trim() == "." || it.trim() == ".." }) return null
 
         val parts = rawParts.filter { it.isNotBlank() }
         // ★ 以 '/' 结尾 = 只给了目录、没给文件名（批量下载拼出 "文件夹A/" 就是这种形态）。

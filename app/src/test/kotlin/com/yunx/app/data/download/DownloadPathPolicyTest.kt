@@ -36,6 +36,16 @@ class DownloadPathPolicyTest {
     }
 
     @Test
+    fun rejectsTraversalComponentsPaddedWithWhitespace() {
+        // sanitizeName 会 trim 每一段：" .. " 净化后就是 ".."，必须在校验阶段同样按 trim 后判断，
+        // 否则 Gopeed 路径直接 File(dir, "..") 拿去当 saveDir，文件会写出下载目录。
+        assertNull(DownloadPathPolicy.sanitize(" ../secret.txt", "fallback"))
+        assertNull(DownloadPathPolicy.sanitize("folder/ .. /secret.txt", "fallback"))
+        assertNull(DownloadPathPolicy.sanitize("folder/\t..", "fallback"))
+        assertNull(DownloadPathPolicy.sanitize("folder/ . /secret.txt", "fallback"))
+    }
+
+    @Test
     fun preservesLegitimateNestedDownload() {
         val path = DownloadPathPolicy.sanitize("folder/sub/a?.mp4", "fallback")
         assertEquals("folder/sub", path?.relativeDirectory)
