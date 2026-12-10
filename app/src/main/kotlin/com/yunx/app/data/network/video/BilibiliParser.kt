@@ -113,8 +113,27 @@ object BilibiliParser : VideoParser {
             )
 
         val bvid = data.optString("bvid")
-        val cid = data.optJSONArray("pages")?.optJSONObject(0)?.optLong("cid") ?: data.optLong("cid")
-        if (bvid.isBlank() || cid <= 0L) {
+        if (bvid.isBlank()) {
+            throw VideoParseException(
+                VideoParseErrorKind.UNKNOWN,
+                AppStrings.get(R.string.em_bili_missing_ids)
+            )
+        }
+
+        // 分 P（多 P 视频）：pages[] 里每一页有独立 cid，必须逐页取流；单 P 视频用顶层 cid
+        val parts = ArrayList<BiliPart>()
+        data.optJSONArray("pages")?.let { pages ->
+            for (i in 0 until pages.length()) {
+                val o = pages.optJSONObject(i) ?: continue
+                val cid = o.optLong("cid")
+                if (cid > 0L) parts += BiliPart(o.optInt("page", i + 1), cid, o.optString("part"))
+            }
+        }
+        if (parts.isEmpty()) {
+            val cid = data.optLong("cid")
+            if (cid > 0L) parts += BiliPart(1, cid, "")
+        }
+        if (parts.isEmpty()) {
             throw VideoParseException(
                 VideoParseErrorKind.UNKNOWN,
                 AppStrings.get(R.string.em_bili_missing_ids)
@@ -123,77 +142,80 @@ object BilibiliParser : VideoParser {
 
         val title = data.optString("title")
         val fileBase = fileNameBase(title, "bilibili_$bvid")
+        val thumb = httpsUrl(data.optString("pic"))
+        val medias = ArrayList<VideoMedia>(parts.size)
+        val failedParts = ArrayList<String>()
 
-        // ① 已登录才试 DASH 高清：音视频分离的两路流，下载时由 DashMuxer 合轨。
-        //    ★ 未登录不试：匿名拿到的 DASH 往往也是最低清，不值得为它引入更长、更易失败的合轨链路。
-        if (cookie.isNotBlank()) {
-            dashQuality(bvid, cid, cookie)?.let { dash ->
-                return buildResult(
-                    data = data,
-                    bvid = bvid,
-                    media = VideoMedia(
-                        url = dash.videoUrl,
-                        kind = VideoMediaKind.VIDEO,
-                        fileName = "$fileBase.mp4",
-                        headers = mediaHeaders(cookie),
-                        quality = AppStrings.get(
-                            R.string.em_quality_dash,
-                            qualityLabel(dash.quality)
-                        ),
-                        audioUrl = dash.audioUrl,
-                        audioHeaders = mediaHeaders(cookie)
-                    )
-                )
-            }
+        for (part in parts) {
+            val suffix = if (parts.size > 1) {
+                val partName = com.yunx.app.data.download.DownloadPathPolicy
+                    .sanitizeName(part.part).take(24)
+                "_P" + part.page + (if (partName.isNotBlank()) "_" + partName else "")
+            } else ""
+            val media = runCatching {
+                // ① 已登录才试 DASH 高清（匿名 DASH 往往也是最低清，不值得多一条合轨链路）
+                if (cookie.isNotBlank()) {
+                    dashQuality(bvid, part.cid, cookie)?.let { dash ->
+                        return@runCatching VideoMedia(
+                            url = dash.videoUrl,
+                            kind = VideoMediaKind.VIDEO,
+                            fileName = fileBase + suffix + ".mp4",
+                            headers = mediaHeaders(cookie),
+                            quality = AppStrings.get(R.string.em_quality_dash, qualityLabel(dash.quality)),
+                            audioUrl = dash.audioUrl,
+                            audioHeaders = mediaHeaders(cookie),
+                            thumbnail = thumb
+                        )
+                    }
+                }
+                // ② 退回单文件 durl（未登录 / DASH 不可用）
+                durlMedia(bvid, part.cid, cookie, fileBase + suffix, thumb)
+            }.getOrNull()
+            if (media != null) medias += media else failedParts += "P" + part.page
         }
 
-        // ② 退回单文件 durl（未登录 / DASH 不可用）：能直接下载播放，代价是清晰度偏低
+        if (medias.isEmpty()) {
+            throw VideoParseException(
+                VideoParseErrorKind.UNSUPPORTED,
+                AppStrings.get(R.string.em_bili_no_stream, 0, failedParts.joinToString(","))
+            )
+        }
+
+        return buildResult(data = data, bvid = bvid, medias = medias)
+    }
+
+    /** 单文件 durl 兜底：取第一段直链，失败返回 null（多 P 时由调用方跳过该 P） */
+    private suspend fun durlMedia(
+        bvid: String,
+        cid: Long,
+        cookie: String,
+        fileBase: String,
+        thumb: String
+    ): VideoMedia? {
         val play = VideoHttp.getJson(
             "$PLAY_URL?bvid=$bvid&cid=$cid&qn=80&fnval=1&fnver=0&fourk=1&platform=html5&high_quality=1",
             apiHeaders(cookie),
             AppStrings.get(R.string.em_what_bili_playurl)
         )
-        val playData = play.optJSONObject("data")
-        val durl = playData?.optJSONArray("durl")
-        if (durl == null || durl.length() == 0) {
-            throw VideoParseException(
-                VideoParseErrorKind.UNSUPPORTED,
-                AppStrings.get(
-                    R.string.em_bili_no_stream,
-                    play.optInt("code"),
-                    play.optString("message")
-                )
-            )
-        }
-        val first = durl.optJSONObject(0)
-            ?: throw VideoParseException(
-                VideoParseErrorKind.UNKNOWN,
-                AppStrings.get(R.string.em_bili_durl_empty)
-            )
+        val playData = play.optJSONObject("data") ?: return null
+        val durl = playData.optJSONArray("durl") ?: return null
+        if (durl.length() == 0) return null
+        val first = durl.optJSONObject(0) ?: return null
         val url = first.optString("url")
-        if (url.isBlank()) {
-            throw VideoParseException(
-                VideoParseErrorKind.BLOCKED,
-                AppStrings.get(R.string.em_bili_url_empty)
-            )
-        }
-
-        return buildResult(
-            data = data,
-            bvid = bvid,
-            media = VideoMedia(
-                url = httpsUrl(url),
-                kind = VideoMediaKind.VIDEO,
-                fileName = "$fileBase.mp4",
-                size = first.optLong("size", -1L),
-                headers = mediaHeaders(cookie),
-                quality = qualityLabel(playData.optInt("quality"))
-            )
+        if (url.isBlank()) return null
+        return VideoMedia(
+            url = httpsUrl(url),
+            kind = VideoMediaKind.VIDEO,
+            fileName = fileBase + ".mp4",
+            size = first.optLong("size", -1L),
+            headers = mediaHeaders(cookie),
+            quality = qualityLabel(playData.optInt("quality")),
+            thumbnail = thumb
         )
     }
 
     /** 组装解析结果（DASH 与单文件两条路径共用，避免字段各写一遍） */
-    private fun buildResult(data: JSONObject, bvid: String, media: VideoMedia): VideoParseResult =
+    private fun buildResult(data: JSONObject, bvid: String, medias: List<VideoMedia>): VideoParseResult =
         VideoParseResult(
             platform = platform,
             title = data.optString("title"),
@@ -204,8 +226,11 @@ object BilibiliParser : VideoParser {
             text = data.optString("desc"),
             timestampSeconds = data.optLong("pubdate"),
             url = "https://www.bilibili.com/video/$bvid",
-            medias = listOf(media)
+            medias = medias
         )
+
+    /** 一个分 P：页码 / cid / 分 P 标题 */
+    private data class BiliPart(val page: Int, val cid: Long, val part: String)
 
     /** DASH 分轨直链（视频轨 + 音轨 + 清晰度编号） */
     private data class DashStream(val videoUrl: String, val audioUrl: String, val quality: Int)
