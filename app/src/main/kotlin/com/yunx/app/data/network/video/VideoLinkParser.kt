@@ -128,7 +128,8 @@ object VideoLinkParser {
         Rule(VideoPlatform.BILIBILI, "short", Regex("""bili2233\.cn/[A-Za-z\d]+""", RegexOption.IGNORE_CASE)),
         Rule(
             VideoPlatform.BILIBILI, "video",
-            Regex("""bilibili\.com/video/(BV[0-9a-zA-Z]{10}|av\d+)""", RegexOption.IGNORE_CASE)
+            // 国际版分享会在 video 前插入 zh-Hant 等语言路径（#288）。
+            Regex("""bilibili\.com/(?:[a-z]{2}(?:-[a-z]{2,4})?/)?video/(BV[0-9a-zA-Z]{10}|av\d+)""", RegexOption.IGNORE_CASE)
         ),
         // ---------- Pixiv ----------
         Rule(
