@@ -78,7 +78,8 @@ class SettingsDirectoryPickerTest {
                 database.rawPan115AccountDao(),
                 database.rawGuangYaAccountDao(),
                 database.rawILanzouAccountDao(),
-                database.rawLanzouAccountDao()
+                database.rawLanzouAccountDao(),
+                database.rawVideoAccountDao()
             )
             val owner = object : ActivityResultRegistryOwner {
                 override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -104,8 +105,10 @@ class SettingsDirectoryPickerTest {
                                 onSupportClick = {},
                                 // 链接唤起页入口（深链接注册项开关页），此用例不涉及
                                 onLinkOpenClick = {},
-                                // 多账号下载页入口（实验性开关页），此用例不涉及
-                                onMultiAccountDownloadClick = {},
+                                // 语言、下载设置、网络与更新入口；本用例不涉及
+                                onLanguageClick = {},
+                                onDownloadSettingsClick = {},
+                                onNetworkUpdateClick = {},
                                 backupManager = backupManager,
                                 onCheckUpdate = {},
                                 onPreviewUpdateSheet = {}

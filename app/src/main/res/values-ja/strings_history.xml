@@ -1,0 +1,13 @@
+<resources>
+    <string name="rs_history_title">解析履歴</string>
+    <string name="rs_history_empty">解析履歴はまだありません</string>
+    <string name="rs_history_empty_hint">正常に解析したドライブと動画のリンクがここに保存されます</string>
+    <string name="rs_history_drive">ドライブ</string>
+    <string name="rs_history_video">動画</string>
+    <string name="rs_history_clear">履歴を消去</string>
+    <string name="rs_history_clear_confirm_title">解析履歴を消去しますか？</string>
+    <string name="rs_history_clear_confirm_message">この端末に保存されたすべての解析履歴を削除します。この操作は取り消せません。</string>
+    <string name="rs_history_operation_failed">履歴の操作に失敗しました</string>
+    <string name="rs_history_deleted">履歴を削除しました</string>
+    <string name="rs_history_cleared">解析履歴を消去しました</string>
+</resources>

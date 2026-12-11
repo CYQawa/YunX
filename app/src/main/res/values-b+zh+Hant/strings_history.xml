@@ -1,0 +1,13 @@
+<resources>
+    <string name="rs_history_title">解析歷史</string>
+    <string name="rs_history_empty">尚無解析歷史</string>
+    <string name="rs_history_empty_hint">成功解析過的網盤與影片連結會保存在這裡</string>
+    <string name="rs_history_drive">網盤</string>
+    <string name="rs_history_video">影片</string>
+    <string name="rs_history_clear">清除歷史</string>
+    <string name="rs_history_clear_confirm_title">清除解析歷史？</string>
+    <string name="rs_history_clear_confirm_message">這會刪除本機保存的所有解析歷史，且無法復原。</string>
+    <string name="rs_history_operation_failed">歷史記錄操作失敗</string>
+    <string name="rs_history_deleted">已刪除歷史記錄</string>
+    <string name="rs_history_cleared">已清除解析歷史</string>
+</resources>

@@ -30,6 +30,8 @@ import com.yunx.app.R
 import com.yunx.app.data.db.AppDatabase
 import com.yunx.app.data.db.BookmarkDao
 import com.yunx.app.data.db.BookmarkEntity
+import com.yunx.app.data.db.HistoryDao
+import com.yunx.app.data.db.HistoryEntity
 import com.yunx.app.data.download.DownloadManager
 import com.yunx.app.data.download.DownloadManagerHolder
 import com.yunx.app.data.download.DownloadPathPolicy
@@ -119,6 +121,13 @@ import kotlinx.coroutines.withContext
 
 private const val QUARK_GUEST_MAX_BYTES = 50L * 1024 * 1024
 
+/** A stable, opaque primary key: the raw link stays in its own field for reopening. */
+private fun historyId(sourceType: String, platform: String, identity: String): String {
+    val bytes = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$sourceType\u0000$platform\u0000$identity".toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+}
+
 sealed interface ResolveUiState {
     data object Idle : ResolveUiState
     data object Loading : ResolveUiState
@@ -194,7 +203,9 @@ class ResolveViewModel(
      * null = 视频解析不可用（仅测试或未注入时）：解析入口会原样退回网盘/GitHub 流程。
      * 放在构造最后并带默认值，避免破坏既有构造点与测试。
      */
-    private val videoParseRepository: VideoParseRepository? = null
+    private val videoParseRepository: VideoParseRepository? = null,
+    /** Successful parse summaries are stored locally; null keeps legacy test callers compatible. */
+    private val historyDao: HistoryDao? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf<ResolveUiState>(ResolveUiState.Idle)
@@ -1055,6 +1066,20 @@ class ResolveViewModel(
 
     // ---------- 视频解析（抖音/小红书/快手/微博/AcFun/B站/Pixiv） ----------
 
+    /** History writes are best-effort and must never turn a successful parse into a failure. */
+    private fun saveHistory(entry: HistoryEntity) {
+        val dao = historyDao ?: return
+        viewModelScope.launch {
+            try {
+                dao.record(entry)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("YunXHistory", "Failed to save resolve history", error)
+            }
+        }
+    }
+
     /**
      * 视频解析入口：识别到视频链接就走视频流程，识别不到则原样退回网盘/GitHub 解析。
      * 这样 UI 三条入口（手动输入 / 深链接 / 主页快捷方式）都只需无条件调用本方法。
@@ -1078,6 +1103,23 @@ class ResolveViewModel(
                 // 解析成功但内容有降级（如小红书去水印原图不可用、已回退到平台地址）：弹一次非致命提示
                 result.notice.takeIf { it.isNotBlank() }?.let { SnackbarController.show(it) }
                 uiState = ResolveUiState.Video(result)
+                val historyLink = result.url.takeIf { VideoLinkParser.parse(it) != null } ?: link.url
+                val identifiedHistoryLink = VideoLinkParser.parse(historyLink)
+                val videoIdentity = identifiedHistoryLink
+                    ?.takeIf { it.id.isNotBlank() }
+                    ?.let { "${it.kind}:${it.id}" }
+                    ?: historyLink.trim()
+                saveHistory(
+                    HistoryEntity(
+                        id = historyId(HistoryEntity.SOURCE_VIDEO, result.platform.name, videoIdentity),
+                        sourceType = HistoryEntity.SOURCE_VIDEO,
+                        platform = result.platform.name,
+                        link = historyLink,
+                        title = result.title,
+                        author = result.author,
+                        lastResolvedAt = System.currentTimeMillis()
+                    )
+                )
             } catch (e: VideoParseException) {
                 uiState = ResolveUiState.Error(e.userMessage())
             } catch (e: Exception) {
@@ -1327,7 +1369,26 @@ class ResolveViewModel(
                     currentDirFid = currentDefaultDirFid()
                     dirStack.clear()
                     pathNames = emptyList()
-                    loadFiles(s, currentDirFid, credential, repo)
+                    loadFiles(s, currentDirFid, credential, repo) { files ->
+                        val historyLink = effectiveLink.trim()
+                        val historyPwd = effectivePwd?.takeIf { it.isNotBlank() } ?: parsed.pwd.orEmpty()
+                        val historyTitle = s.title.ifBlank { files.singleOrNull()?.fname.orEmpty() }
+                        saveHistory(
+                            HistoryEntity(
+                                id = historyId(
+                                    HistoryEntity.SOURCE_DRIVE,
+                                    parsed.platform.name,
+                                    parsed.shareId
+                                ),
+                                sourceType = HistoryEntity.SOURCE_DRIVE,
+                                platform = parsed.platform.name,
+                                link = historyLink,
+                                pwd = historyPwd,
+                                title = historyTitle,
+                                lastResolvedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
                 }
                 .onFailure { e ->
                     val msg = e.message ?: AppStrings.get(R.string.rs_parse_failed)
@@ -1418,6 +1479,19 @@ class ResolveViewModel(
 
     // ---------- GitHub 平台入口与导航 ----------
 
+    private fun saveGitHubHistory(link: String, title: String, identity: String) {
+        saveHistory(
+            HistoryEntity(
+                id = historyId(HistoryEntity.SOURCE_GITHUB, SharePlatform.GITHUB.name, identity),
+                sourceType = HistoryEntity.SOURCE_GITHUB,
+                platform = SharePlatform.GITHUB.name,
+                link = link,
+                title = title,
+                lastResolvedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     /**
      * GitHub 链接解析入口：仓库 → 代码/Releases 根；账号 → 仓库列表；直链 → 直接弹下载确认。
      * 复用 ShareDetailScreen 框架（搜索/多选/批量/确认弹窗/收藏/面包屑），canSave=false（无转存）。
@@ -1451,6 +1525,13 @@ class ResolveViewModel(
                     currentGitHubRepo = repo
                     currentDirFid = "github:root"
                     loadGitHubRoot()
+                    if (uiState is ResolveUiState.Detail) {
+                        saveGitHubHistory(
+                            link = currentLink.orEmpty(),
+                            title = repo.fullName,
+                            identity = "repo:${repo.fullName.lowercase()}"
+                        )
+                    }
                 }
                 is GitHubLinkType.Account -> {
                     currentLink = "https://github.com/${linkType.owner}"
@@ -1458,6 +1539,13 @@ class ResolveViewModel(
                     currentGitHubOwner = linkType.owner
                     currentDirFid = "github:account_root"
                     loadGitHubAccountRepos(firstPage = true)
+                    if (uiState is ResolveUiState.Detail) {
+                        saveGitHubHistory(
+                            link = currentLink.orEmpty(),
+                            title = linkType.owner,
+                            identity = "account:${linkType.owner.lowercase()}"
+                        )
+                    }
                 }
                 is GitHubLinkType.DirectFile -> {
                     currentLink = linkType.url
@@ -1470,6 +1558,11 @@ class ResolveViewModel(
                         size = -1
                     )
                     uiState = ResolveUiState.Idle
+                    saveGitHubHistory(
+                        link = linkType.url,
+                        title = linkType.fileName,
+                        identity = "file:${linkType.url}"
+                    )
                 }
             }
         }
@@ -2401,11 +2494,13 @@ class ResolveViewModel(
         s: ShareSession,
         dirFid: String,
         credential: String,
-        repo: ShareResolveRepository
+        repo: ShareResolveRepository,
+        onLoaded: ((List<ShareFile>) -> Unit)? = null
     ) {
         repo.listFiles(s, dirFid, credential)
             .onSuccess { files ->
                 uiState = ResolveUiState.Detail(s, files)
+                onLoaded?.invoke(files)
             }
             .onFailure { e ->
                 uiState = ResolveUiState.Error(e.message ?: AppStrings.get(R.string.rs_file_list_failed))
@@ -2445,7 +2540,8 @@ class ResolveViewModel(
         /** 批量下载是否新建文件夹（默认 true = 原有行为） */
         private val batchFolderProvider: () -> Boolean = { true },
         /** 视频解析仓库；null 时视频解析不可用（入口自动回退网盘/GitHub 流程） */
-        private val videoParseRepository: VideoParseRepository? = null
+        private val videoParseRepository: VideoParseRepository? = null,
+        private val historyDao: HistoryDao? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2470,7 +2566,8 @@ class ResolveViewModel(
                 multiSourceDownloadProvider,
                 detailedNamingProvider,
                 batchFolderProvider,
-                videoParseRepository
+                videoParseRepository,
+                historyDao
             ) as T
         }
 
@@ -2574,7 +2671,8 @@ class ResolveViewModel(
                     multiSourceDownloadProvider = { settings.multiSourceActive() },
                     detailedNamingProvider = { settings.mediaNamingDetailed },
                     batchFolderProvider = { settings.batchDownloadFolderEnabled },
-                    videoParseRepository = videoParseRepo
+                    videoParseRepository = videoParseRepo,
+                    historyDao = db.historyDao()
                 )
             }
         }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -103,6 +104,7 @@ import androidx.core.content.ContextCompat
 import com.yunx.app.R
 import com.yunx.app.data.announcement.AnnouncementReadStore
 import com.yunx.app.data.db.AppDatabase
+import com.yunx.app.data.db.HistoryEntity
 import com.yunx.app.data.download.ChunkDownloader
 import com.yunx.app.data.download.DownloadManager
 import com.yunx.app.data.download.DownloadPlatform
@@ -173,6 +175,7 @@ import com.yunx.app.ui.screens.DownloadScreen
 import com.yunx.app.ui.screens.DriveScreen
 import com.yunx.app.ui.screens.DownloadEngineScreen
 import com.yunx.app.ui.screens.DownloadSettingsScreen
+import com.yunx.app.ui.screens.HistoryScreen
 import com.yunx.app.ui.screens.LanguageScreen
 import com.yunx.app.ui.screens.LinkOpenScreen
 import com.yunx.app.ui.screens.MultiAccountDownloadScreen
@@ -191,6 +194,7 @@ import com.yunx.app.ui.viewmodel.C139AccountViewModel
 import com.yunx.app.ui.viewmodel.C139CloudViewModel
 import com.yunx.app.ui.viewmodel.GuangYaAccountViewModel
 import com.yunx.app.ui.viewmodel.GuangYaCloudViewModel
+import com.yunx.app.ui.viewmodel.HistoryViewModel
 import com.yunx.app.ui.viewmodel.ILanzouAccountViewModel
 import com.yunx.app.ui.viewmodel.ILanzouCloudViewModel
 import com.yunx.app.ui.viewmodel.LanzouAccountViewModel
@@ -232,6 +236,9 @@ internal const val OVERLAY_KEY_THEME = "overlay-theme"
 
 /** 收藏页从顶栏图标进入，没有"被点的那一项"，不做共享元素形变（普通淡入即可） */
 internal const val OVERLAY_KEY_BOOKMARKS = "overlay-bookmarks"
+
+/** 解析历史页从解析页顶栏历史图标进入。 */
+internal const val OVERLAY_KEY_HISTORY = "overlay-history"
 
 /** Gopeed 引擎页从设置页那一行进入，同样没有共享元素形变（普通淡入即可） */
 internal const val OVERLAY_KEY_GOPEED = "overlay-gopeed"
@@ -323,6 +330,10 @@ fun MainScreen(
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
     var showNetworkUpdate by rememberSaveable { mutableStateOf(false) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    // 从历史页选中链接后，复用解析页已有的「填入并自动解析」入口。
+    var pendingHistoryLink by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingHistoryPwd by rememberSaveable { mutableStateOf<String?>(null) }
     var showGopeed by rememberSaveable { mutableStateOf(false) }
     var showAnnouncements by rememberSaveable { mutableStateOf(false) }
     /** 启动公告弹窗点「查看详情」时带进去的公告 id（null = 从图标进来先看列表） */
@@ -801,7 +812,8 @@ fun MainScreen(
                     ?: UpdateChecker.MIRROR_PREFIX
             },
             // 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）
-            videoParseRepository = videoParseRepository
+            videoParseRepository = videoParseRepository,
+            historyDao = db.historyDao()
         )
     )
     val downloadViewModel: DownloadViewModel = viewModel(
@@ -809,6 +821,9 @@ fun MainScreen(
     )
     val bookmarkViewModel: BookmarkViewModel = viewModel(
         factory = BookmarkViewModel.Factory(db.bookmarkDao())
+    )
+    val historyViewModel: HistoryViewModel = viewModel(
+        factory = HistoryViewModel.Factory(db.historyDao())
     )
     val quarkAccount by viewModel.quarkAccount.collectAsState()
     val ucAccount by ucViewModel.ucAccount.collectAsState()
@@ -1075,6 +1090,7 @@ fun MainScreen(
         showLanguage -> OVERLAY_KEY_LANGUAGE
         showDownloadSettings -> OVERLAY_KEY_DOWNLOAD_SETTINGS
         showNetworkUpdate -> OVERLAY_KEY_NETWORK_UPDATE
+        showHistory -> OVERLAY_KEY_HISTORY
         showBookmarks -> OVERLAY_KEY_BOOKMARKS
         showGopeed -> OVERLAY_KEY_GOPEED
         showAnnouncements -> OVERLAY_KEY_ANNOUNCEMENTS
@@ -1216,6 +1232,15 @@ fun MainScreen(
                                     )
                                 }
                             }
+                            // 解析页标题右上角：解析历史入口，放在公告与收藏图标同一组。
+                            if (currentTab == MainTab.Resolve) {
+                                IconButton(onClick = { showHistory = true }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = stringResource(R.string.rs_history_title)
+                                    )
+                                }
+                            }
                             // 解析页标题右上角：收藏网盘链接入口
                             if (currentTab == MainTab.Resolve) {
                                 IconButton(
@@ -1289,9 +1314,17 @@ fun MainScreen(
                                     guangyaCloudViewModel,
                                     bookmarkViewModel = bookmarkViewModel,
                                     onOpenBookmarks = { showBookmarks = true },
-                                    // 深链接 / 分享进来的链接：解析页填进输入框并自动发起解析
-                                    incomingLink = incomingLink,
-                                    onIncomingLinkConsumed = onIncomingLinkConsumed
+                                    // 深链接 / 分享进来的链接，或从历史页选中的链接：填入解析页并自动解析
+                                    incomingLink = pendingHistoryLink ?: incomingLink,
+                                    incomingPwd = pendingHistoryPwd,
+                                    onIncomingLinkConsumed = {
+                                        if (pendingHistoryLink != null) {
+                                            pendingHistoryLink = null
+                                            pendingHistoryPwd = null
+                                        } else {
+                                            onIncomingLinkConsumed()
+                                        }
+                                    }
                                 )
                                 MainTab.Drive -> DriveScreen(
                                     scrollBehavior = scrollBehavior,
@@ -1581,7 +1614,17 @@ fun MainScreen(
                                 // 启动弹窗点了「查看详情」就直接落在详情页（列表 ↔ 详情的共享元素在页面内部）
                                 initialDetailId = announcementDetailId
                             )
-                            else -> BookmarkScreen(
+                            OVERLAY_KEY_HISTORY -> HistoryScreen(
+                                viewModel = historyViewModel,
+                                onBack = { showHistory = false },
+                                onResolve = { item ->
+                                    pendingHistoryLink = item.link
+                                    pendingHistoryPwd = item.pwd
+                                    showHistory = false
+                                    currentTab = MainTab.Resolve
+                                }
+                            )
+                            OVERLAY_KEY_BOOKMARKS -> BookmarkScreen(
                                 viewModel = bookmarkViewModel,
                                 onBack = { showBookmarks = false },
                                 onResolve = { link, pwd ->
@@ -1592,10 +1635,11 @@ fun MainScreen(
                                     if (github != null) {
                                         resolveViewModel.startGitHubResolve(github)
                                     } else {
-                                        resolveViewModel.startResolve(link, pwd)
+                                        resolveViewModel.startVideoResolve(link, pwd)
                                     }
                                 }
                             )
+                            else -> Unit
                         }
                     }
                 }
