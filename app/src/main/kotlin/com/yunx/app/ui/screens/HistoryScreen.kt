@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,7 +58,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.Link
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -93,8 +95,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -145,7 +147,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class HistoryFilter { ALL, DRIVE, VIDEO }
+private enum class HistoryFilter { ALL, VIDEO, DRIVE }
 
 private data class HistoryPlatform(val name: String, val logo: Int?)
 
@@ -297,7 +299,7 @@ internal fun HistoryContent(
                     val (icon, description) = when {
                         multiSelectMode -> Icons.AutoMirrored.Filled.ArrowBack to
                             stringResource(R.string.rs_cancel_selection)
-                        searchOpen -> Icons.Outlined.Close to
+                        searchOpen -> Icons.AutoMirrored.Filled.ArrowBack to
                             stringResource(R.string.rs_history_search_close)
                         else -> Icons.AutoMirrored.Filled.ArrowBack to
                             stringResource(R.string.rs_back)
@@ -331,7 +333,7 @@ internal fun HistoryContent(
                                 }
                             ) {
                                 Icon(
-                                    imageVector = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    imageVector = if (searchOpen) Icons.Outlined.SearchOff else Icons.Outlined.Search,
                                     contentDescription = stringResource(
                                         if (searchOpen) R.string.rs_history_search_close else R.string.rs_history_search
                                     )
@@ -342,7 +344,7 @@ internal fun HistoryContent(
                                 onClick = { showClearConfirm = true }
                             ) {
                                 Icon(
-                                    Icons.Outlined.ClearAll,
+                                    Icons.Outlined.DeleteSweep,
                                     contentDescription = stringResource(R.string.rs_history_clear)
                                 )
                             }
@@ -380,10 +382,10 @@ internal fun HistoryContent(
                     }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
                     ) {
                         item(key = "header") {
-                            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+                            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
                                 HistoryHeader(entries)
                             }
                         }
@@ -425,7 +427,6 @@ internal fun HistoryContent(
                                         multiSelectMode = multiSelectMode,
                                         selected = item.id in selected,
                                         enabled = !deletingSelection,
-                                        bookmarked = item.id in bookmarkedIds,
                                         onClick = {
                                             if (multiSelectMode) toggleSelection(item.id) else onResolve(item)
                                         },
@@ -550,6 +551,7 @@ internal fun HistoryContent(
 private fun HistoryHeader(history: List<HistoryEntity>) {
     val videoCount = history.count { it.sourceType == HistoryEntity.SOURCE_VIDEO }
     val driveCount = history.size - videoCount
+    val foreground = MaterialTheme.colorScheme.onSurface
     val shape = MaterialTheme.shapes.extraLarge
     Box(
         modifier = Modifier
@@ -567,28 +569,29 @@ private fun HistoryHeader(history: List<HistoryEntity>) {
         Icon(
             Icons.Outlined.History,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = foreground,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .offset(x = 12.dp, y = 22.dp)
                 .size(128.dp)
                 .alpha(0.08f)
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    color = foreground.copy(alpha = 0.1f),
                     modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Outlined.History,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = foreground,
                             modifier = Modifier.size(23.dp)
                         )
                     }
@@ -598,7 +601,8 @@ private fun HistoryHeader(history: List<HistoryEntity>) {
                     Text(
                         text = stringResource(R.string.rs_history_header_count, history.size),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = foreground
                     )
                     Text(
                         text = stringResource(
@@ -606,30 +610,30 @@ private fun HistoryHeader(history: List<HistoryEntity>) {
                             HistoryEntity.MAX_ENTRIES
                         ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = foreground.copy(alpha = 0.72f)
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HistoryStat(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = Icons.Outlined.SmartDisplay,
                     count = videoCount,
                     label = stringResource(R.string.rs_history_video),
-                    modifier = Modifier.weight(1f)
+                    foreground = foreground
                 )
                 Box(
                     modifier = Modifier
+                        .padding(horizontal = 16.dp)
                         .width(1.dp)
                         .height(28.dp)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        .background(foreground.copy(alpha = 0.16f))
                 )
-                Spacer(Modifier.width(16.dp))
                 HistoryStat(
                     icon = Icons.Outlined.Folder,
                     count = driveCount,
                     label = stringResource(R.string.rs_history_drive),
-                    modifier = Modifier.weight(1f)
+                    foreground = foreground
                 )
             }
         }
@@ -641,26 +645,27 @@ private fun HistoryStat(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     count: Int,
     label: String,
-    modifier: Modifier = Modifier
+    foreground: Color
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = foreground.copy(alpha = 0.75f),
             modifier = Modifier.size(17.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = foreground
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = foreground.copy(alpha = 0.75f)
         )
     }
 }
@@ -705,7 +710,7 @@ private fun HistorySearchField(
     onClear: () -> Unit,
     focusRequester: FocusRequester
 ) {
-    OutlinedTextField(
+    TextField(
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier
@@ -735,11 +740,12 @@ private fun HistorySearchField(
         singleLine = true,
         shape = MaterialTheme.shapes.large,
         textStyle = MaterialTheme.typography.bodyMedium,
-        colors = OutlinedTextFieldDefaults.colors(
+        colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
             cursorColor = MaterialTheme.colorScheme.primary
         )
     )
@@ -775,7 +781,6 @@ private fun HistoryRow(
     multiSelectMode: Boolean,
     selected: Boolean,
     enabled: Boolean,
-    bookmarked: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit
@@ -828,36 +833,35 @@ private fun HistoryRow(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .size(3.dp)
+                            .background(
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                CircleShape
+                            )
                     )
                     Text(
-                        text = " · $dateText",
+                        text = dateText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
-                    if (bookmarked) {
-                        Icon(
-                            Icons.Filled.Bookmark,
-                            contentDescription = stringResource(R.string.rs_history_bookmarked),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(start = 4.dp)
-                                .size(16.dp)
-                        )
-                    }
+                    Spacer(Modifier.weight(1f))
                     if (!multiSelectMode) {
-                        IconButton(onClick = onMore, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onMore, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 Icons.Outlined.MoreVert,
                                 contentDescription = stringResource(R.string.rs_history_more),
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     text = item.displayTitle(),
                     style = MaterialTheme.typography.titleMedium,
@@ -865,28 +869,28 @@ private fun HistoryRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
-                            Icons.Outlined.Person
-                        } else {
-                            Icons.Outlined.Folder
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(13.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
+                                Icons.Outlined.Person
+                            } else {
+                                Icons.Outlined.FolderOpen
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -900,6 +904,7 @@ private fun HistoryThumbnail(
     modifier: Modifier = Modifier
 ) {
     val shape = MaterialTheme.shapes.medium
+    val isVideo = item.sourceType == HistoryEntity.SOURCE_VIDEO
     Box(
         modifier = modifier
             .clip(shape)
@@ -912,38 +917,39 @@ private fun HistoryThumbnail(
                 )
             )
     ) {
-        val cover = secureCoverUrl(item.cover)
-        if (cover != null) {
+        Box(
+            modifier = Modifier.matchParentSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            if (platform.logo != null) {
+                Image(
+                    painter = painterResource(platform.logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = if (isVideo) {
+                        Icons.Outlined.SmartDisplay
+                    } else {
+                        Icons.Outlined.Folder
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(27.dp)
+                )
+            }
+        }
+        secureCoverUrl(item.cover)?.let { cover ->
             AsyncImage(
                 model = cover,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
             )
-        } else if (platform.logo != null) {
-            Image(
-                painter = painterResource(platform.logo),
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(30.dp)
-            )
-        } else {
-            Icon(
-                imageVector = if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
-                    Icons.Filled.PlayArrow
-                } else {
-                    Icons.Outlined.Folder
-                },
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(27.dp)
-            )
         }
-        when (item.sourceType) {
-            HistoryEntity.SOURCE_VIDEO -> Box(
+        if (isVideo) {
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(5.dp)
@@ -958,10 +964,11 @@ private fun HistoryThumbnail(
                     modifier = Modifier.size(15.dp)
                 )
             }
-            HistoryEntity.SOURCE_DRIVE -> Box(
+        } else {
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(5.dp)
+                    .padding(4.dp)
                     .size(18.dp)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f), CircleShape),
                 contentAlignment = Alignment.Center
@@ -1030,14 +1037,13 @@ private fun HistoryEmpty(onAction: () -> Unit) {
                 Icons.Outlined.HistoryToggleOff,
                 contentDescription = null,
                 modifier = Modifier.size(42.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.onSurface
             )
         }
         Spacer(Modifier.height(20.dp))
         Text(
             stringResource(R.string.rs_history_empty),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold
+            style = MaterialTheme.typography.titleLarge
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -1079,7 +1085,7 @@ private fun HistoryError(onRetry: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Text(
             stringResource(R.string.rs_history_error_hint),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
@@ -1098,7 +1104,7 @@ private fun HistoryNoResults(query: String, onClearSearch: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 48.dp, bottom = 24.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 32.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
@@ -1112,8 +1118,8 @@ private fun HistoryNoResults(query: String, onClearSearch: () -> Unit) {
             text = stringResource(
                 if (searching) R.string.rs_history_no_matches else R.string.rs_history_no_category
             ),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (searching) {
             Spacer(Modifier.height(4.dp))
@@ -1125,8 +1131,8 @@ private fun HistoryNoResults(query: String, onClearSearch: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onClearSearch) {
-                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.rs_history_clear_search))
             }
         }
@@ -1153,7 +1159,7 @@ private fun HistoryActionSheet(
         HistoryThumbnail(
             item = item,
             platform = platform,
-            modifier = Modifier.size(48.dp, 60.dp)
+            modifier = Modifier.size(64.dp, 80.dp)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1342,7 +1348,7 @@ private fun historyMeta(item: HistoryEntity): String {
         }
         if (item.detail.isNotBlank()) add(item.detail)
         if (pwdText.isNotBlank()) add(pwdText)
-    }.joinToString(" · ").ifBlank { item.link }
+    }.joinToString(" · ")
 }
 
 private fun historyPlatform(item: HistoryEntity): HistoryPlatform {
