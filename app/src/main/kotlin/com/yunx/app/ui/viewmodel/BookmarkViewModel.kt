@@ -24,8 +24,10 @@ import androidx.lifecycle.viewModelScope
 import com.yunx.app.R
 import com.yunx.app.data.db.BookmarkDao
 import com.yunx.app.data.db.BookmarkEntity
+import com.yunx.app.data.db.HistoryEntity
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.util.AppStrings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -84,6 +86,24 @@ class BookmarkViewModel(private val dao: BookmarkDao) : ViewModel() {
                 )
             )
             SnackbarController.show(AppStrings.get(R.string.vm_bookmark_added))
+        }
+    }
+
+    /** 历史收藏复用同一张表，并以事务内资源判等避免重复或覆盖原收藏设置。 */
+    fun addHistoryBookmark(entry: HistoryEntity, title: String, category: String) {
+        if (entry.link.isBlank()) {
+            SnackbarController.show(AppStrings.get(R.string.rs_history_bookmark_failed))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                dao.insertHistoryIfMissing(entry, title, category)
+                SnackbarController.show(AppStrings.get(R.string.rs_history_bookmarked))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                SnackbarController.show(AppStrings.get(R.string.rs_history_bookmark_failed))
+            }
         }
     }
 

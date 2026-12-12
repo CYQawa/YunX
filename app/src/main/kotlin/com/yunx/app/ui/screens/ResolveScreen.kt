@@ -161,6 +161,8 @@ fun ResolveScreen(
     onOpenBookmarks: () -> Unit,
     /** 深链接 / 外部分享进来的待解析文本（分享链接、中文口令、带链接的文案都行）；null = 没有 */
     incomingLink: String? = null,
+    /** 从解析历史重新打开时保存的提取码（外部分享入口没有时保持 null）。 */
+    incomingPwd: String? = null,
     /** [incomingLink] 被接手后回调（宿主清空，避免重组时重复解析） */
     onIncomingLinkConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -185,12 +187,14 @@ fun ResolveScreen(
 
     // 深链接 / 外部分享进来：走统一解析入口（先试视频、再试 GitHub / 网盘），
     // 但**直接发起解析**——用户是明确点了链接/分享了链接，不该再让他手动点一次「解析」。
-    LaunchedEffect(incomingLink) {
+    LaunchedEffect(incomingLink, incomingPwd) {
         val text = incomingLink?.trim().orEmpty()
         if (text.isEmpty()) return@LaunchedEffect
         val shareParsed = ShareLinkParser.parse(text)
         val c139Parsed = C139KoulingParser.parse(text)
-        val parsedPwd = shareParsed?.pwd ?: c139Parsed?.password
+        val parsedPwd = incomingPwd?.takeIf { it.isNotBlank() }
+            ?: shareParsed?.pwd
+            ?: c139Parsed?.password
         link = text
         pwd = parsedPwd.orEmpty()
         pwdEdited = true

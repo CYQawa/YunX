@@ -1,0 +1,19 @@
+<resources>
+    <string name="rs_history_title">Parsing history</string>
+    <string name="rs_history_empty">No parsing history yet</string>
+    <string name="rs_history_empty_hint">Successfully parsed drive and video links will appear here</string>
+    <string name="rs_history_drive">Drives</string>
+    <string name="rs_history_video">Videos</string>
+    <string name="rs_history_clear">Clear history</string>
+    <string name="rs_history_clear_confirm_title">Clear parsing history?</string>
+    <string name="rs_history_clear_confirm_message">This will permanently delete all parsing history stored on this device.</string>
+    <string name="rs_history_operation_failed">History action failed</string>
+    <string name="rs_history_deleted">History item deleted</string>
+    <string name="rs_history_cleared">Parsing history cleared</string>
+    <string name="rs_history_select">Select history item</string>
+    <string name="rs_history_delete_selected_title">Delete selected history?</string>
+    <string name="rs_history_delete_selected_message">Delete %1$d selected history items? Your bookmarks will be kept.</string>
+    <string name="rs_history_deleted_count">Deleted %1$d history items</string>
+    <string name="rs_history_bookmarked">Bookmarked</string>
+    <string name="rs_history_bookmark_failed">Could not save bookmark. Please try again.</string>
+</resources>

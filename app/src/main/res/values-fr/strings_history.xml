@@ -1,0 +1,19 @@
+<resources>
+    <string name="rs_history_title">Historique des analyses</string>
+    <string name="rs_history_empty">Aucun historique pour l’instant</string>
+    <string name="rs_history_empty_hint">Les liens de drive et de vidéo analysés avec succès seront enregistrés ici</string>
+    <string name="rs_history_drive">Drives</string>
+    <string name="rs_history_video">Vidéos</string>
+    <string name="rs_history_clear">Effacer l’historique</string>
+    <string name="rs_history_clear_confirm_title">Effacer l’historique des analyses ?</string>
+    <string name="rs_history_clear_confirm_message">Cela supprimera définitivement tout l’historique enregistré sur cet appareil.</string>
+    <string name="rs_history_operation_failed">Échec de l’opération sur l’historique</string>
+    <string name="rs_history_deleted">Élément supprimé de l’historique</string>
+    <string name="rs_history_cleared">Historique des analyses effacé</string>
+    <string name="rs_history_select">Sélectionner cet élément</string>
+    <string name="rs_history_delete_selected_title">Supprimer la sélection ?</string>
+    <string name="rs_history_delete_selected_message">Supprimer les %1$d éléments sélectionnés de l’historique ? Vos favoris seront conservés.</string>
+    <string name="rs_history_deleted_count">%1$d éléments supprimés de l’historique</string>
+    <string name="rs_history_bookmarked">Déjà dans les favoris</string>
+    <string name="rs_history_bookmark_failed">Impossible d’ajouter le favori. Veuillez réessayer.</string>
+</resources>
