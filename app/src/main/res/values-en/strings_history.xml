@@ -10,4 +10,10 @@
     <string name="rs_history_operation_failed">History action failed</string>
     <string name="rs_history_deleted">History item deleted</string>
     <string name="rs_history_cleared">Parsing history cleared</string>
+    <string name="rs_history_select">Select history item</string>
+    <string name="rs_history_delete_selected_title">Delete selected history?</string>
+    <string name="rs_history_delete_selected_message">Delete %1$d selected history items? Your bookmarks will be kept.</string>
+    <string name="rs_history_deleted_count">Deleted %1$d history items</string>
+    <string name="rs_history_bookmarked">Bookmarked</string>
+    <string name="rs_history_bookmark_failed">Could not save bookmark. Please try again.</string>
 </resources>

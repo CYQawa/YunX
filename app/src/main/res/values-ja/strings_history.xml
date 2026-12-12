@@ -10,4 +10,10 @@
     <string name="rs_history_operation_failed">履歴の操作に失敗しました</string>
     <string name="rs_history_deleted">履歴を削除しました</string>
     <string name="rs_history_cleared">解析履歴を消去しました</string>
+    <string name="rs_history_select">履歴を選択</string>
+    <string name="rs_history_delete_selected_title">選択した履歴を削除しますか？</string>
+    <string name="rs_history_delete_selected_message">選択した %1$d 件の解析履歴を削除します。ブックマークは残ります。</string>
+    <string name="rs_history_deleted_count">履歴を %1$d 件削除しました</string>
+    <string name="rs_history_bookmarked">ブックマーク済み</string>
+    <string name="rs_history_bookmark_failed">ブックマークに失敗しました。もう一度お試しください。</string>
 </resources>

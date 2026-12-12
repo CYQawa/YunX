@@ -10,4 +10,10 @@
     <string name="rs_history_operation_failed">历史记录操作失败</string>
     <string name="rs_history_deleted">已删除历史记录</string>
     <string name="rs_history_cleared">已清空解析历史</string>
+    <string name="rs_history_select">选择历史记录</string>
+    <string name="rs_history_delete_selected_title">删除所选历史？</string>
+    <string name="rs_history_delete_selected_message">将删除选中的 %1$d 条解析历史，收藏的内容会保留。</string>
+    <string name="rs_history_deleted_count">已删除 %1$d 条历史记录</string>
+    <string name="rs_history_bookmarked">已收藏</string>
+    <string name="rs_history_bookmark_failed">收藏失败，请重试</string>
 </resources>

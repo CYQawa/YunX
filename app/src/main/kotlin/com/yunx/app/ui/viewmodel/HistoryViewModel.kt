@@ -18,6 +18,9 @@
 
 package com.yunx.app.ui.viewmodel
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -57,6 +60,28 @@ class HistoryViewModel(private val dao: HistoryDao) : ViewModel() {
                 throw error
             } catch (error: Exception) {
                 SnackbarController.show(AppStrings.get(R.string.rs_history_operation_failed))
+            }
+        }
+    }
+
+    /** 批量删除期间防止重复提交，完成后由页面退出多选。 */
+    var deletingSelection by mutableStateOf(false)
+        private set
+
+    fun deleteSelected(ids: Set<String>, onDeleted: () -> Unit) {
+        if (ids.isEmpty() || deletingSelection) return
+        deletingSelection = true
+        viewModelScope.launch {
+            try {
+                val count = dao.deleteMany(ids.toList())
+                onDeleted()
+                SnackbarController.show(AppStrings.get(R.string.rs_history_deleted_count, count))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                SnackbarController.show(AppStrings.get(R.string.rs_history_operation_failed))
+            } finally {
+                deletingSelection = false
             }
         }
     }

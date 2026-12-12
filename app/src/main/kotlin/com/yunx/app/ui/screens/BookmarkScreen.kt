@@ -859,16 +859,10 @@ private fun HomeLabelDialog(
 }
 
 /** 平台枚举名 → 展示名 */
-internal fun bookmarkPlatformLabel(platform: String): String = when (platform) {
-    "QUARK" -> AppStrings.get(R.string.rs_platform_quark)
-    "UC" -> AppStrings.get(R.string.rs_platform_uc)
-    "XUNLEI" -> AppStrings.get(R.string.rs_platform_xunlei)
-    "BAIDU" -> AppStrings.get(R.string.rs_platform_baidu)
-    "C139" -> AppStrings.get(R.string.rs_platform_139)
-    "PAN123" -> AppStrings.get(R.string.rs_platform_123)
-    "PAN115" -> AppStrings.get(R.string.rs_platform_115)
-    else -> AppStrings.get(R.string.rs_platform_generic)
-}
+internal fun bookmarkPlatformLabel(platform: String): String =
+    com.yunx.app.data.network.SharePlatform.entries.firstOrNull { it.name == platform }?.displayName
+        ?: com.yunx.app.data.network.video.VideoPlatform.entries.firstOrNull { it.name == platform }?.displayName
+        ?: AppStrings.get(R.string.rs_platform_generic)
 
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

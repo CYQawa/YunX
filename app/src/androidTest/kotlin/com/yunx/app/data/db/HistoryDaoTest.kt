@@ -160,6 +160,70 @@ class HistoryDaoTest {
         assertEquals(listOf(bookmark), database.bookmarkDao().observeAll().first())
     }
 
+    @Test
+    fun deleteManyRemovesOnlySelectedHistoryAndKeepsBookmarks() = runBlocking {
+        val first = entry("first", 10L)
+        val second = entry("second", 20L)
+        val third = entry("third", 30L)
+        val bookmark = BookmarkEntity(
+            id = 42L,
+            link = first.link,
+            title = "保留已收藏的链接",
+            createTime = 1L
+        )
+        database.bookmarkDao().insert(bookmark)
+        dao.record(first)
+        dao.record(second)
+        dao.record(third)
+
+        // 重复和缺失的标识不应虚增删除条数，未选中的记录与同链接收藏均须保留。
+        val deletedCount = dao.deleteMany(listOf(first.id, second.id, first.id, "missing"))
+
+        assertEquals(2, deletedCount)
+        assertEquals(listOf(third), dao.observeAll().first())
+        assertEquals(listOf(bookmark), database.bookmarkDao().observeAll().first())
+    }
+
+    @Test
+    fun deleteManyWithMissingOrEmptyIdsLeavesHistoryUnchanged() = runBlocking {
+        val first = entry("first", 10L)
+        val second = entry("second", 20L)
+        dao.record(first)
+        dao.record(second)
+        val expected = listOf(second, first)
+
+        assertEquals(0, dao.deleteMany(emptyList()))
+        assertEquals(expected, dao.observeAll().first())
+        assertEquals(0, dao.deleteMany(listOf("missing", "also-missing")))
+        assertEquals(expected, dao.observeAll().first())
+    }
+
+    @Test
+    fun failedDeleteManyRollsBackTheWholeBatch() = runBlocking {
+        val first = entry("first", 10L)
+        val blocked = entry("blocked", 20L)
+        val third = entry("third", 30L)
+        dao.record(first)
+        dao.record(blocked)
+        dao.record(third)
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER `fail_history_batch_delete` BEFORE DELETE ON `resolve_history` " +
+                "WHEN OLD.id = 'blocked' " +
+                "BEGIN SELECT RAISE(ABORT, 'test batch delete failure'); END"
+        )
+
+        // 任一行删除失败时，不能留下只删除了部分选中项的结果。
+        var failed = false
+        try {
+            dao.deleteMany(listOf(first.id, blocked.id, third.id))
+        } catch (error: SQLiteException) {
+            failed = true
+        }
+
+        assertTrue("触发器应拒绝整批删除", failed)
+        assertEquals(listOf(third, blocked, first), dao.observeAll().first())
+    }
+
     private fun entry(id: String, time: Long) = HistoryEntity(
         id = id,
         sourceType = HistoryEntity.SOURCE_DRIVE,

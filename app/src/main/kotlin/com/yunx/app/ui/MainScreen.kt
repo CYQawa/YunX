@@ -1234,7 +1234,14 @@ fun MainScreen(
                             }
                             // 解析页标题右上角：解析历史入口，放在公告与收藏图标同一组。
                             if (currentTab == MainTab.Resolve) {
-                                IconButton(onClick = { showHistory = true }) {
+                                IconButton(
+                                    onClick = { showHistory = true },
+                                    // 与旁边的收藏入口共用容器变换，打开时展开成整页、返回时收回图标。
+                                    modifier = Modifier.sharedBounds(
+                                        rememberSharedContentState(OVERLAY_KEY_HISTORY),
+                                        animatedVisibilityScope = sourceScope
+                                    )
+                                ) {
                                     Icon(
                                         imageVector = Icons.Outlined.History,
                                         contentDescription = stringResource(R.string.rs_history_title)
@@ -1616,6 +1623,7 @@ fun MainScreen(
                             )
                             OVERLAY_KEY_HISTORY -> HistoryScreen(
                                 viewModel = historyViewModel,
+                                bookmarkViewModel = bookmarkViewModel,
                                 onBack = { showHistory = false },
                                 onResolve = { item ->
                                     pendingHistoryLink = item.link

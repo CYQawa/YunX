@@ -50,6 +50,10 @@ interface HistoryDao {
     @Query("DELETE FROM resolve_history WHERE id = :id")
     suspend fun delete(id: String)
 
+    /** 单条语句原子删除选中的历史；空列表不删除任何记录，返回实际删除条数。 */
+    @Query("DELETE FROM resolve_history WHERE id IN (:ids)")
+    suspend fun deleteMany(ids: List<String>): Int
+
     @Query("DELETE FROM resolve_history")
     suspend fun clear()
 }
