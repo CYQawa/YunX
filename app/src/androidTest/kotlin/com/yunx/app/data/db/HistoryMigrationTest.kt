@@ -34,7 +34,7 @@ import java.util.UUID
 class HistoryMigrationTest {
 
     @Test
-    fun migration24To25CreatesHistoryAndPreservesAccountBookmarkAndDownload() = runBlocking {
+    fun migration24To26CreatesHistoryAndPreservesAccountBookmarkAndDownload() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "history-migration-${UUID.randomUUID()}.db"
         var seed: AppDatabase? = null
@@ -81,8 +81,8 @@ class HistoryMigrationTest {
             seed.close()
             seed = null
 
-            // Schema export is disabled. v25 only adds resolve_history, so remove that table
-            // from a fresh database to obtain the unchanged legacy tables used by v24.
+            // Schema export is disabled. v25 adds resolve_history and v26 adds its cover/detail
+            // columns, so remove that table from a fresh database to obtain the v24 schema.
             // A legacy identity marker ensures Room must run and validate the upgrade.
             SQLiteDatabase.openDatabase(
                 context.getDatabasePath(databaseName).absolutePath,
@@ -103,12 +103,12 @@ class HistoryMigrationTest {
             }
 
             migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-                .addMigrations(AppDatabase.MIGRATION_24_25)
+                .addMigrations(AppDatabase.MIGRATION_24_25, AppDatabase.MIGRATION_25_26)
                 .build()
             val historyDao = migrated.historyDao()
             // The first query opens the actual file and invokes Room's full schema validation.
             assertTrue(historyDao.observeAll().first().isEmpty())
-            assertEquals(25, migrated.openHelper.readableDatabase.version)
+            assertEquals(26, migrated.openHelper.readableDatabase.version)
             assertEquals(account, migrated.rawQuarkAccountDao().getAccount())
             assertEquals(listOf(bookmark), migrated.bookmarkDao().observeAll().first())
             assertEquals(download, migrated.downloadTaskDao().get(download.id))
@@ -119,6 +119,8 @@ class HistoryMigrationTest {
                 platform = "BILIBILI",
                 link = "https://www.bilibili.com/video/BV1234567890",
                 title = "New history after upgrade",
+                cover = "https://i0.hdslb.com/bfs/archive/example.jpg",
+                detail = "2 个视频 · 1 张图片",
                 lastResolvedAt = 103L
             )
             historyDao.record(history)

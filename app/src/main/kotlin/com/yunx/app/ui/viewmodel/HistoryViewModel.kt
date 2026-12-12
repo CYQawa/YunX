@@ -30,26 +30,48 @@ import com.yunx.app.data.db.HistoryEntity
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.util.AppStrings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** 解析历史列表；null 表示首次查询尚未返回，空列表表示查询完成但没有记录。 */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModel(private val dao: HistoryDao) : ViewModel() {
 
-    val history: StateFlow<List<HistoryEntity>?> = dao.observeAll()
-        .catch { error ->
-            if (error is CancellationException) throw error
-            SnackbarController.show(AppStrings.get(R.string.rs_history_operation_failed))
-            emit(emptyList())
+    private val retryTrigger = MutableStateFlow(0)
+
+    /** 数据库读取失败时由页面展示可重试错误态，避免把异常误当成空历史。 */
+    var loadFailed by mutableStateOf(false)
+        private set
+
+    val history: StateFlow<List<HistoryEntity>?> = retryTrigger
+        .flatMapLatest {
+            loadFailed = false
+            dao.observeAll()
+                .map<List<HistoryEntity>, List<HistoryEntity>?> { it }
+                .onStart { emit(null) }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    loadFailed = true
+                    emit(emptyList())
+                }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = null
         )
+
+    fun retry() {
+        retryTrigger.value += 1
+    }
 
     fun delete(id: String) {
         viewModelScope.launch {

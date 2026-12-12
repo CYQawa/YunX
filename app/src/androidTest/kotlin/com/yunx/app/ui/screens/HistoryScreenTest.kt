@@ -19,14 +19,15 @@
 package com.yunx.app.ui.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,7 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 验证长按选择不会重新解析，且批量删除与原收藏入口的操作互不干扰。 */
+/** 验证搜索、长按选择、批量删除、操作弹层与收藏入口。 */
 @RunWith(AndroidJUnit4::class)
 class HistoryScreenTest {
     @get:Rule
@@ -90,11 +91,33 @@ class HistoryScreenTest {
         composeRule.runOnIdle { assertEquals(0, backCount) }
 
         row(first).performTouchInput { longClick() }
-        composeRule.onNodeWithText(text(R.string.rs_history_video)).performClick()
+        filterChip(R.string.rs_history_video).performClick()
         composeRule.onNodeWithContentDescription(text(R.string.rs_cancel_selection)).assertDoesNotExist()
         row(video).performTouchInput { longClick() }
         composeRule.onNodeWithText(text(R.string.rs_deselect_all)).assertIsDisplayed()
         composeRule.onNodeWithText(text(R.string.rs_selected_count, 1)).assertIsDisplayed()
+    }
+
+    @Test
+    fun searchFiltersHistoryAndShowsNoMatchesState() {
+        showHistory()
+        composeRule.onNodeWithContentDescription(text(R.string.rs_history_search)).performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("first")
+        row(first).assertIsDisplayed()
+        row(second).assertDoesNotExist()
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("missing")
+        composeRule.onNodeWithText(text(R.string.rs_history_no_matches)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.rs_history_clear_search)).assertIsDisplayed()
+    }
+
+    @Test
+    fun moreSheetReparsesSelectedItem() {
+        var resolved: HistoryEntity? = null
+        showHistory(items = listOf(first), onResolve = { resolved = it })
+        composeRule.onNodeWithContentDescription(text(R.string.rs_history_more)).performClick()
+        composeRule.onNodeWithText(text(R.string.rs_history_reparse)).performClick()
+        composeRule.runOnIdle { assertEquals(first, resolved) }
     }
 
     @Test
@@ -104,7 +127,8 @@ class HistoryScreenTest {
         showHistory(items = listOf(item), onBookmark = { entry, title, category ->
             saved = Triple(entry, title, category)
         })
-        composeRule.onNodeWithContentDescription(text(R.string.rs_add_to_bookmark)).performClick()
+        composeRule.onNodeWithContentDescription(text(R.string.rs_history_more)).performClick()
+        composeRule.onNodeWithText(text(R.string.rs_add_to_bookmark)).performClick()
         composeRule.onNodeWithText(text(R.string.rs_add_to_bookmark)).assertIsDisplayed()
         composeRule.onNodeWithText(text(R.string.rs_bookmark)).performClick()
         composeRule.runOnIdle {
@@ -118,8 +142,17 @@ class HistoryScreenTest {
             items = listOf(first),
             bookmarks = listOf(BookmarkEntity(link = first.link + "?from=share", homePinned = true))
         )
-        composeRule.onNodeWithContentDescription(text(R.string.rs_history_bookmarked)).assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription(text(R.string.rs_add_to_bookmark)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(text(R.string.rs_history_more)).performClick()
+        composeRule.onNodeWithText(text(R.string.rs_history_bookmarked)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.rs_add_to_bookmark)).assertDoesNotExist()
+    }
+
+    @Test
+    fun headerAndDaySectionUseFlutterCopy() {
+        val now = System.currentTimeMillis()
+        showHistory(items = listOf(first.copy(lastResolvedAt = now), second.copy(lastResolvedAt = now)))
+        composeRule.onNodeWithText(text(R.string.rs_history_header_count, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.rs_history_today)).assertIsDisplayed()
     }
 
     private fun showHistory(
@@ -148,7 +181,9 @@ class HistoryScreenTest {
         }
     }
 
-    private fun row(item: HistoryEntity) = composeRule.onNode(hasText(item.link) and hasClickAction())
+    private fun row(item: HistoryEntity) = composeRule.onNodeWithText(item.title)
+
+    private fun filterChip(id: Int) = composeRule.onNode(hasText(text(id)) and hasClickAction())
 
     private fun text(id: Int, vararg args: Any): String = context.getString(id, *args)
 
@@ -157,6 +192,7 @@ class HistoryScreenTest {
         sourceType = HistoryEntity.SOURCE_DRIVE,
         platform = "QUARK",
         link = link,
+        title = id,
         lastResolvedAt = 1L
     )
 }

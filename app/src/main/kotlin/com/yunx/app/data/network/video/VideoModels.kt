@@ -99,6 +99,7 @@ data class VideoParseResult(
 ) {
     val videoCount: Int get() = medias.count { it.kind == VideoMediaKind.VIDEO }
     val imageCount: Int get() = medias.count { it.kind == VideoMediaKind.IMAGE }
+    val audioCount: Int get() = medias.count { it.kind == VideoMediaKind.AUDIO }
 }
 
 /** 解析失败的原因分类 —— 决定给用户看什么话，而不是把 HTTP 状态码甩出去 */

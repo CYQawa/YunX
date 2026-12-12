@@ -128,6 +128,33 @@ private fun historyId(sourceType: String, platform: String, identity: String): S
     return bytes.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
 
+/** 与 Flutter 历史页相同的作者展示：昵称 @ID；只有 ID 时保留 @ID。 */
+private fun historyAuthor(author: String, authorId: String): String {
+    val name = author.trim().removePrefix("@").trim()
+    val id = authorId.trim()
+    return when {
+        id.isEmpty() -> name
+        name.isEmpty() -> "@$id"
+        else -> "$name @$id"
+    }
+}
+
+/** 历史页摘要只保存轻量计数，不落库完整解析结果。 */
+private fun historyVideoDetail(result: VideoParseResult): String {
+    val parts = buildList {
+        if (result.videoCount > 0) {
+            add(AppStrings.get(R.string.rs_history_detail_video, result.videoCount))
+        }
+        if (result.imageCount > 0) {
+            add(AppStrings.get(R.string.rs_history_detail_image, result.imageCount))
+        }
+        if (result.audioCount > 0) {
+            add(AppStrings.get(R.string.rs_history_detail_audio, result.audioCount))
+        }
+    }
+    return parts.ifEmpty { listOf(AppStrings.get(R.string.rs_history_detail_done)) }.joinToString(" · ")
+}
+
 sealed interface ResolveUiState {
     data object Idle : ResolveUiState
     data object Loading : ResolveUiState
@@ -1116,7 +1143,9 @@ class ResolveViewModel(
                         platform = result.platform.name,
                         link = historyLink,
                         title = result.title,
-                        author = result.author,
+                        author = historyAuthor(result.author, result.authorId),
+                        cover = result.cover.trim(),
+                        detail = historyVideoDetail(result),
                         lastResolvedAt = System.currentTimeMillis()
                     )
                 )
@@ -1385,6 +1414,11 @@ class ResolveViewModel(
                                 link = historyLink,
                                 pwd = historyPwd,
                                 title = historyTitle,
+                                detail = if (files.isNotEmpty()) {
+                                    AppStrings.get(R.string.rs_history_detail_files, files.size)
+                                } else {
+                                    AppStrings.get(R.string.rs_history_detail_link)
+                                },
                                 lastResolvedAt = System.currentTimeMillis()
                             )
                         )

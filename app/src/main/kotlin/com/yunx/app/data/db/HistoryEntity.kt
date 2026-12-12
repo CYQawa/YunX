@@ -37,6 +37,10 @@ data class HistoryEntity(
     val pwd: String = "",
     val title: String = "",
     val author: String = "",
+    /** 视频封面快照；网盘/GitHub 为空。仅保存展示地址，不保存直链或请求头。 */
+    val cover: String = "",
+    /** 轻量摘要（如「3 个视频 · 2 张图片」「12 项文件」），旧记录为空。 */
+    val detail: String = "",
     /** 最近一次成功解析时间（Unix 毫秒）。 */
     val lastResolvedAt: Long
 ) {
@@ -44,6 +48,7 @@ data class HistoryEntity(
         const val SOURCE_DRIVE = "DRIVE"
         const val SOURCE_VIDEO = "VIDEO"
         const val SOURCE_GITHUB = "GITHUB"
-        const val MAX_ENTRIES = 500
+        /** 与 Flutter 解析历史保持一致，避免两端保留策略不同。 */
+        const val MAX_ENTRIES = 200
     }
 }

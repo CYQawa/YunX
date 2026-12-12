@@ -82,6 +82,8 @@ class HistoryDaoTest {
             pwd = "new1",
             title = "Updated title",
             author = "Updated author",
+            cover = "https://example.com/cover.jpg",
+            detail = "1080P · 3 个文件",
             lastResolvedAt = 30L
         )
 
@@ -91,13 +93,13 @@ class HistoryDaoTest {
     }
 
     @Test
-    fun recordKeepsAtMost500EntriesAndUsesIdToBreakEqualTimeCutoff() = runBlocking {
+    fun recordKeepsAtMost200EntriesAndUsesIdToBreakEqualTimeCutoff() = runBlocking {
         repeat(HistoryEntity.MAX_ENTRIES + 3) { index ->
             dao.record(entry(index.toString().padStart(4, '0'), 10L))
         }
         val retained = dao.observeAll().first()
         assertEquals(HistoryEntity.MAX_ENTRIES, retained.size)
-        assertEquals("0502", retained.first().id)
+        assertEquals("0202", retained.first().id)
         assertEquals("0003", retained.last().id)
 
         // A refreshed existing row must stay unique while moving ahead of the equal-time group.

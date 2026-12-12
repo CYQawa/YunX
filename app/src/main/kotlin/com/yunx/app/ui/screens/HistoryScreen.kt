@@ -21,11 +21,22 @@ package com.yunx.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.text.format.DateFormat as AndroidDateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,31 +49,52 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -73,34 +105,57 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.yunx.app.R
 import com.yunx.app.data.db.BookmarkEntity
 import com.yunx.app.data.db.HistoryEntity
 import com.yunx.app.data.db.matchesHistory
 import com.yunx.app.data.network.SharePlatform
 import com.yunx.app.data.network.video.VideoPlatform
+import com.yunx.app.ui.SnackbarController
+import com.yunx.app.ui.components.OperationSheet
 import com.yunx.app.ui.items.logoRes
 import com.yunx.app.ui.rememberGlobalSnackbarHostState
 import com.yunx.app.ui.viewmodel.BookmarkViewModel
 import com.yunx.app.ui.viewmodel.HistoryViewModel
+import com.yunx.app.util.AppStrings
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 private enum class HistoryFilter { ALL, DRIVE, VIDEO }
 
-/** 解析历史：点击重新解析，长按多选；收藏直接复用主界面共享的收藏 ViewModel。 */
+private data class HistoryPlatform(val name: String, val logo: Int?)
+
+private data class HistoryDayGroup(
+    val dayStart: Long,
+    val label: String,
+    val items: List<HistoryEntity>
+)
+
+/** 解析历史：搜索、按日期分组、封面预览与操作弹层；收藏可提供给其他页面共享。 */
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel,
@@ -117,17 +172,19 @@ fun HistoryScreen(
         bookmarks = bookmarks,
         categories = categories,
         deletingSelection = viewModel.deletingSelection,
+        loadFailed = viewModel.loadFailed,
         onBack = onBack,
         onResolve = onResolve,
         onDelete = viewModel::delete,
         onDeleteSelected = viewModel::deleteSelected,
         onClear = viewModel::clear,
         onBookmark = bookmarkViewModel::addHistoryBookmark,
+        onRetry = viewModel::retry,
         modifier = modifier
     )
 }
 
-/** 列表交互与数据写入分开，便于验证长按、取消多选及收藏弹窗。 */
+/** 列表交互与数据写入分开，便于验证搜索、分组、长按、取消多选及收藏弹窗。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistoryContent(
@@ -141,26 +198,37 @@ internal fun HistoryContent(
     onDeleteSelected: (Set<String>, () -> Unit) -> Unit,
     onClear: () -> Unit,
     onBookmark: (HistoryEntity, String, String) -> Unit,
+    loadFailed: Boolean = false,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val snackbarHostState = rememberGlobalSnackbarHostState()
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var multiSelectMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var pendingDeleteIds by remember { mutableStateOf<Set<String>?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var addingBookmark by remember { mutableStateOf<HistoryEntity?>(null) }
+    var actionItem by remember { mutableStateOf<HistoryEntity?>(null) }
+    val entries = history.orEmpty()
 
-    val filtered = remember(history, filter) {
-        history.orEmpty().filter { item ->
-            when (filter) {
-                HistoryFilter.ALL -> true
-                HistoryFilter.DRIVE -> item.sourceType != HistoryEntity.SOURCE_VIDEO
-                HistoryFilter.VIDEO -> item.sourceType == HistoryEntity.SOURCE_VIDEO
+    val filtered = remember(history, filter, query) {
+        history.orEmpty()
+            .filter { item ->
+                when (filter) {
+                    HistoryFilter.ALL -> true
+                    HistoryFilter.DRIVE -> item.sourceType != HistoryEntity.SOURCE_VIDEO
+                    HistoryFilter.VIDEO -> item.sourceType == HistoryEntity.SOURCE_VIDEO
+                }
             }
-        }
+            .filter { item -> item.matchesHistoryQuery(query) }
     }
+    val sections = remember(filtered) { buildHistoryDayGroups(filtered) }
     val selected = remember(selectedIds) { selectedIds.toSet() }
     val bookmarkedIds = remember(history, bookmarks) {
         history.orEmpty().filter { item -> bookmarks.any { it.matchesHistory(item) } }
@@ -168,6 +236,11 @@ internal fun HistoryContent(
     }
     val allSelected = filtered.isNotEmpty() && filtered.all { it.id in selected }
 
+    fun closeSearch() {
+        searchOpen = false
+        query = ""
+        focusManager.clearFocus()
+    }
     fun exitSelection() {
         multiSelectMode = false
         selectedIds = emptyList()
@@ -176,7 +249,11 @@ internal fun HistoryContent(
         selectedIds = if (id in selected) selectedIds - id else selectedIds + id
     }
     fun back() {
-        if (multiSelectMode) exitSelection() else onBack()
+        when {
+            multiSelectMode -> exitSelection()
+            searchOpen -> closeSearch()
+            else -> onBack()
+        }
     }
 
     // 列表被其他操作更新时剔除已不存在的选中项，避免对旧条目执行删除。
@@ -184,9 +261,21 @@ internal fun HistoryContent(
         if (history != null) {
             val existingIds = history.mapTo(mutableSetOf()) { it.id }
             selectedIds = selectedIds.filter { it in existingIds }
+            if (history.isEmpty()) {
+                if (multiSelectMode) exitSelection()
+                if (searchOpen) closeSearch()
+            }
+        }
+    }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen && !history.isNullOrEmpty()) {
+            // 等搜索框完成组合和布局后再请求焦点，避免 FocusRequester 尚未 attach 时崩溃。
+            withFrameNanos { }
+            focusRequester.requestFocus()
         }
     }
     BackHandler { back() }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -205,13 +294,16 @@ internal fun HistoryContent(
                     )
                 },
                 navigationIcon = {
+                    val (icon, description) = when {
+                        multiSelectMode -> Icons.AutoMirrored.Filled.ArrowBack to
+                            stringResource(R.string.rs_cancel_selection)
+                        searchOpen -> Icons.Outlined.Close to
+                            stringResource(R.string.rs_history_search_close)
+                        else -> Icons.AutoMirrored.Filled.ArrowBack to
+                            stringResource(R.string.rs_back)
+                    }
                     IconButton(onClick = { back() }, enabled = !deletingSelection) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(
-                                if (multiSelectMode) R.string.rs_cancel_selection else R.string.rs_back
-                            )
-                        )
+                        Icon(icon, contentDescription = description)
                     }
                 },
                 actions = {
@@ -230,9 +322,30 @@ internal fun HistoryContent(
                         ) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.rs_delete))
                         }
-                    } else if (!history.isNullOrEmpty()) {
-                        IconButton(onClick = { showClearConfirm = true }) {
-                            Icon(Icons.Outlined.ClearAll, contentDescription = stringResource(R.string.rs_history_clear))
+                    } else {
+                        if (!history.isNullOrEmpty() && !loadFailed) {
+                            IconButton(
+                                enabled = !deletingSelection,
+                                onClick = {
+                                    if (searchOpen) closeSearch() else searchOpen = true
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = stringResource(
+                                        if (searchOpen) R.string.rs_history_search_close else R.string.rs_history_search
+                                    )
+                                )
+                            }
+                            IconButton(
+                                enabled = !deletingSelection,
+                                onClick = { showClearConfirm = true }
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ClearAll,
+                                    contentDescription = stringResource(R.string.rs_history_clear)
+                                )
+                            }
                         }
                     }
                 },
@@ -245,65 +358,86 @@ internal fun HistoryContent(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HistoryFilter.entries.forEach { option ->
-                    FilterChip(
-                        selected = filter == option,
-                        enabled = !deletingSelection,
-                        onClick = {
-                            // 切换分类时重置多选，批量操作只作用于当前可见列表。
-                            if (filter != option) exitSelection()
-                            filter = option
-                        },
-                        label = {
-                            Text(
-                                when (option) {
-                                    HistoryFilter.ALL -> stringResource(R.string.rs_all)
-                                    HistoryFilter.DRIVE -> stringResource(R.string.rs_history_drive)
-                                    HistoryFilter.VIDEO -> stringResource(R.string.rs_history_video)
+            when {
+                loadFailed -> HistoryError(onRetry = onRetry)
+                history == null -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+                entries.isEmpty() -> HistoryEmpty(onAction = onBack)
+                else -> {
+                    AnimatedVisibility(
+                        visible = searchOpen,
+                        enter = expandVertically(animationSpec = tween(240)) + fadeIn(tween(240)),
+                        exit = shrinkVertically(animationSpec = tween(190)) + fadeOut(tween(190))
+                    ) {
+                        HistorySearchField(
+                            query = query,
+                            onQueryChange = { query = it },
+                            onClear = { query = "" },
+                            focusRequester = focusRequester
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        item(key = "header") {
+                            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+                                HistoryHeader(entries)
+                            }
+                        }
+                        item(key = "filters") {
+                            HistoryFilterBar(
+                                filter = filter,
+                                enabled = !deletingSelection,
+                                onSelect = { option ->
+                                    if (filter != option) exitSelection()
+                                    filter = option
                                 }
                             )
                         }
-                    )
-                }
-            }
-            when {
-                history == null -> Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator()
-                }
-                filtered.isEmpty() -> HistoryEmpty(modifier = Modifier.fillMaxSize())
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filtered, key = { it.id }) { item ->
-                        HistoryRow(
-                            item = item,
-                            multiSelectMode = multiSelectMode,
-                            selected = item.id in selected,
-                            enabled = !deletingSelection,
-                            bookmarked = item.id in bookmarkedIds,
-                            onClick = {
-                                if (multiSelectMode) toggleSelection(item.id) else onResolve(item)
-                            },
-                            onLongClick = {
-                                multiSelectMode = true
-                                if (item.id !in selected) selectedIds = selectedIds + item.id
-                            },
-                            onCopy = { copyHistoryLink(context, item.link) },
-                            onBookmark = { addingBookmark = item },
-                            onDelete = { onDelete(item.id) }
-                        )
+                        if (query.isNotBlank() && filtered.isNotEmpty()) {
+                            item(key = "search-summary") {
+                                Text(
+                                    text = stringResource(R.string.rs_history_search_summary, filtered.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
+                                )
+                            }
+                        }
+                        if (filtered.isEmpty()) {
+                            item(key = "no-results") {
+                                HistoryNoResults(
+                                    query = query,
+                                    onClearSearch = { query = "" }
+                                )
+                            }
+                        } else {
+                            sections.forEach { section ->
+                                item(key = "day-${section.dayStart}") {
+                                    HistoryDayHeader(section.label, section.items.size)
+                                }
+                                items(section.items, key = { it.id }) { item ->
+                                    HistoryRow(
+                                        item = item,
+                                        multiSelectMode = multiSelectMode,
+                                        selected = item.id in selected,
+                                        enabled = !deletingSelection,
+                                        bookmarked = item.id in bookmarkedIds,
+                                        onClick = {
+                                            if (multiSelectMode) toggleSelection(item.id) else onResolve(item)
+                                        },
+                                        onLongClick = {
+                                            multiSelectMode = true
+                                            if (item.id !in selected) selectedIds = selectedIds + item.id
+                                        },
+                                        onMore = { actionItem = item }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -338,14 +472,24 @@ internal fun HistoryContent(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            icon = { Icon(Icons.Outlined.History, contentDescription = null) },
+            icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
             title = { Text(stringResource(R.string.rs_history_clear_confirm_title)) },
-            text = { Text(stringResource(R.string.rs_history_clear_confirm_message)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.rs_history_clear_confirm_message,
+                        history?.size ?: 0
+                    )
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    showClearConfirm = false
-                    onClear()
-                }) { Text(stringResource(R.string.rs_history_clear), color = MaterialTheme.colorScheme.error) }
+                TextButton(
+                    enabled = !deletingSelection,
+                    onClick = {
+                        showClearConfirm = false
+                        onClear()
+                    }
+                ) { Text(stringResource(R.string.rs_history_clear_action), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) { Text(stringResource(R.string.rs_cancel)) }
@@ -354,7 +498,7 @@ internal fun HistoryContent(
     }
     addingBookmark?.let { item ->
         AddToBookmarkDialog(
-            title = item.title.ifBlank { item.author },
+            title = item.displayTitle(),
             initialCategory = BookmarkEntity.DEFAULT_CATEGORY,
             categories = categories,
             onConfirm = { title, category ->
@@ -362,6 +506,264 @@ internal fun HistoryContent(
                 onBookmark(item, title, category)
             },
             onDismiss = { addingBookmark = null }
+        )
+    }
+    actionItem?.let { item ->
+        val platform = historyPlatform(item)
+        val bookmarked = item.id in bookmarkedIds
+        OperationSheet(
+            busy = false,
+            onDismiss = { actionItem = null }
+        ) {
+            HistoryActionSheet(
+                item = item,
+                platform = platform,
+                bookmarked = bookmarked,
+                onResolve = {
+                    actionItem = null
+                    onResolve(item)
+                },
+                onCopyLink = {
+                    actionItem = null
+                    copyHistoryText(context, item.link)
+                    SnackbarController.show(AppStrings.get(R.string.rs_history_link_copied))
+                },
+                onCopyPwd = {
+                    actionItem = null
+                    copyHistoryText(context, item.pwd)
+                    SnackbarController.show(AppStrings.get(R.string.rs_history_pwd_copied))
+                },
+                onBookmark = {
+                    actionItem = null
+                    addingBookmark = item
+                },
+                onDelete = {
+                    actionItem = null
+                    onDelete(item.id)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryHeader(history: List<HistoryEntity>) {
+    val videoCount = history.count { it.sourceType == HistoryEntity.SOURCE_VIDEO }
+    val driveCount = history.size - videoCount
+    val shape = MaterialTheme.shapes.extraLarge
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.secondaryContainer
+                    )
+                )
+            )
+    ) {
+        Icon(
+            Icons.Outlined.History,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(128.dp)
+                .alpha(0.08f)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Outlined.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.rs_history_header_count, history.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.rs_history_header_hint,
+                            HistoryEntity.MAX_ENTRIES
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HistoryStat(
+                    icon = Icons.Filled.PlayArrow,
+                    count = videoCount,
+                    label = stringResource(R.string.rs_history_video),
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(28.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                )
+                Spacer(Modifier.width(16.dp))
+                HistoryStat(
+                    icon = Icons.Outlined.Folder,
+                    count = driveCount,
+                    label = stringResource(R.string.rs_history_drive),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryStat(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    count: Int,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistoryFilterBar(
+    filter: HistoryFilter,
+    enabled: Boolean,
+    onSelect: (HistoryFilter) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HistoryFilter.entries.forEach { option ->
+            FilterChip(
+                selected = filter == option,
+                enabled = enabled,
+                onClick = { onSelect(option) },
+                label = {
+                    Text(
+                        when (option) {
+                            HistoryFilter.ALL -> stringResource(R.string.rs_all)
+                            HistoryFilter.DRIVE -> stringResource(R.string.rs_history_drive)
+                            HistoryFilter.VIDEO -> stringResource(R.string.rs_history_video)
+                        }
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistorySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    focusRequester: FocusRequester
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+            .focusRequester(focusRequester),
+        placeholder = {
+            Text(
+                text = stringResource(R.string.rs_history_search_hint),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        leadingIcon = {
+            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.rs_history_search_clear),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.large,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            cursorColor = MaterialTheme.colorScheme.primary
+        )
+    )
+}
+
+@Composable
+private fun HistoryDayHeader(label: String, count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = stringResource(R.string.rs_history_day_count, count),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -376,27 +778,28 @@ private fun HistoryRow(
     bookmarked: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onCopy: () -> Unit,
-    onBookmark: () -> Unit,
-    onDelete: () -> Unit
+    onMore: () -> Unit
 ) {
-    val dateText = remember(item.lastResolvedAt) {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(item.lastResolvedAt))
-    }
     val platform = historyPlatform(item)
+    val dateText = remember(item.lastResolvedAt) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.lastResolvedAt))
+    }
+    val meta = historyMeta(item)
+    val longClickLabel = stringResource(R.string.rs_history_select)
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(MaterialTheme.shapes.largeIncreased)
             .semantics { if (multiSelectMode) this.selected = selected }
             .combinedClickable(
                 enabled = enabled,
                 role = if (multiSelectMode) Role.Checkbox else Role.Button,
-                onLongClickLabel = stringResource(R.string.rs_history_select),
+                onLongClickLabel = longClickLabel,
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.largeIncreased,
         colors = CardDefaults.cardColors(
             containerColor = if (selected && multiSelectMode) {
                 MaterialTheme.colorScheme.secondaryContainer
@@ -405,110 +808,549 @@ private fun HistoryRow(
             }
         )
     ) {
-        Column(modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 8.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (multiSelectMode) {
-                    Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
-                    Spacer(Modifier.width(9.dp))
-                }
-                if (platform.logo != null) {
-                    Image(
-                        painter = androidx.compose.ui.res.painterResource(platform.logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp)
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Link,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(5.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            if (multiSelectMode) {
+                Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
+                Spacer(Modifier.width(2.dp))
+            }
+            HistoryThumbnail(item = item, platform = platform, modifier = Modifier.size(64.dp, 80.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HistoryPlatformMark(platform = platform, size = 14)
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = platform.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = dateText,
+                        text = " · $dateText",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    if (bookmarked) {
+                        Icon(
+                            Icons.Filled.Bookmark,
+                            contentDescription = stringResource(R.string.rs_history_bookmarked),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .size(16.dp)
+                        )
+                    }
+                    if (!multiSelectMode) {
+                        IconButton(onClick = onMore, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Outlined.MoreVert,
+                                contentDescription = stringResource(R.string.rs_history_more),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item.displayTitle(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
+                            Icons.Outlined.Person
+                        } else {
+                            Icons.Outlined.Folder
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (!multiSelectMode) {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Outlined.ContentCopy,
-                            contentDescription = stringResource(R.string.rs_copy_link),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onBookmark,
-                        enabled = !bookmarked,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkAdd,
-                            contentDescription = stringResource(
-                                if (bookmarked) R.string.rs_history_bookmarked else R.string.rs_add_to_bookmark
-                            ),
-                            tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.rs_delete),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
             }
-            if (item.title.isNotBlank()) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.dp)
+        }
+    }
+}
+
+@Composable
+private fun HistoryThumbnail(
+    item: HistoryEntity,
+    platform: HistoryPlatform,
+    modifier: Modifier = Modifier
+) {
+    val shape = MaterialTheme.shapes.medium
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.secondaryContainer
+                    )
+                )
+            )
+    ) {
+        val cover = secureCoverUrl(item.cover)
+        if (cover != null) {
+            AsyncImage(
+                model = cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        } else if (platform.logo != null) {
+            Image(
+                painter = painterResource(platform.logo),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(30.dp)
+            )
+        } else {
+            Icon(
+                imageVector = if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
+                    Icons.Filled.PlayArrow
+                } else {
+                    Icons.Outlined.Folder
+                },
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(27.dp)
+            )
+        }
+        when (item.sourceType) {
+            HistoryEntity.SOURCE_VIDEO -> Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(5.dp)
+                    .size(22.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
                 )
             }
-            Text(
-                text = item.link,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = if (item.title.isBlank()) 8.dp else 3.dp)
+            HistoryEntity.SOURCE_DRIVE -> Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(5.dp)
+                    .size(18.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Cloud,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPlatformMark(platform: HistoryPlatform, size: Int) {
+    if (platform.logo != null) {
+        Image(
+            painter = painterResource(platform.logo),
+            contentDescription = null,
+            modifier = Modifier.size(size.dp)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size((size * 0.65f).dp)
             )
         }
     }
 }
 
-private data class HistoryPlatform(val name: String, val logo: Int?)
+@Composable
+private fun HistoryEmpty(onAction: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(92.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.HistoryToggleOff,
+                contentDescription = null,
+                modifier = Modifier.size(42.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            stringResource(R.string.rs_history_empty),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.rs_history_empty_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        FilledTonalButton(onClick = onAction) {
+            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.rs_history_empty_action))
+        }
+    }
+}
 
 @Composable
+private fun HistoryError(onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            modifier = Modifier.size(44.dp),
+            tint = MaterialTheme.colorScheme.error
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(R.string.rs_history_error),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.rs_history_error_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(16.dp))
+        FilledTonalButton(onClick = onRetry) {
+            Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.rs_history_retry))
+        }
+    }
+}
+
+@Composable
+private fun HistoryNoResults(query: String, onClearSearch: () -> Unit) {
+    val searching = query.isNotBlank()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 48.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = if (searching) Icons.Outlined.SearchOff else Icons.Outlined.FilterAltOff,
+            contentDescription = null,
+            modifier = Modifier.size(34.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(
+                if (searching) R.string.rs_history_no_matches else R.string.rs_history_no_category
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium
+        )
+        if (searching) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.rs_history_no_matches_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onClearSearch) {
+                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.rs_history_clear_search))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryActionSheet(
+    item: HistoryEntity,
+    platform: HistoryPlatform,
+    bookmarked: Boolean,
+    onResolve: () -> Unit,
+    onCopyLink: () -> Unit,
+    onCopyPwd: () -> Unit,
+    onBookmark: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HistoryThumbnail(
+            item = item,
+            platform = platform,
+            modifier = Modifier.size(48.dp, 60.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.displayTitle(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${platform.name} · ${historyAbsoluteTime(item.lastResolvedAt)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    HistoryActionRow(
+        icon = Icons.Outlined.Replay,
+        title = stringResource(R.string.rs_history_reparse),
+        subtitle = stringResource(R.string.rs_history_reparse_hint),
+        onClick = onResolve
+    )
+    HistoryActionRow(
+        icon = Icons.Outlined.ContentCopy,
+        title = stringResource(R.string.rs_history_copy_link),
+        onClick = onCopyLink
+    )
+    if (item.pwd.isNotBlank()) {
+        HistoryActionRow(
+            icon = Icons.Outlined.Link,
+            title = stringResource(R.string.rs_history_copy_pwd),
+            onClick = onCopyPwd
+        )
+    }
+    HistoryActionRow(
+        icon = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkAdd,
+        title = stringResource(
+            if (bookmarked) R.string.rs_history_bookmarked else R.string.rs_add_to_bookmark
+        ),
+        enabled = !bookmarked,
+        muted = bookmarked,
+        onClick = onBookmark
+    )
+    HistoryActionRow(
+        icon = Icons.Outlined.DeleteOutline,
+        title = stringResource(R.string.rs_history_delete),
+        error = true,
+        onClick = onDelete
+    )
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun HistoryActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    muted: Boolean = false,
+    error: Boolean = false,
+    onClick: () -> Unit
+) {
+    val color = when {
+        error -> MaterialTheme.colorScheme.error
+        muted -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    ListItem(
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+        leadingContent = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        },
+        headlineContent = {
+            Text(
+                text = title,
+                color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge
+            )
+        },
+        supportingContent = {
+            subtitle?.let {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    )
+}
+
+private fun buildHistoryDayGroups(items: List<HistoryEntity>): List<HistoryDayGroup> {
+    val today = startOfDay(System.currentTimeMillis())
+    val groups = LinkedHashMap<Long, MutableList<HistoryEntity>>()
+    items.forEach { item ->
+        val day = startOfDay(item.lastResolvedAt)
+        groups.getOrPut(day) { mutableListOf() }.add(item)
+    }
+    return groups.map { (day, entries) ->
+        HistoryDayGroup(
+            dayStart = day,
+            label = historyDayLabel(day, today),
+            items = entries
+        )
+    }
+}
+
+private fun startOfDay(timestamp: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = timestamp
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+private fun historyDayLabel(dayStart: Long, todayStart: Long): String {
+    val locale = Locale.getDefault()
+    val days = ((todayStart - dayStart) / 86_400_000L).toInt()
+    return when {
+        days == 0 -> AppStrings.get(R.string.rs_history_today)
+        days == 1 -> AppStrings.get(R.string.rs_history_yesterday)
+        days in 2..6 -> SimpleDateFormat("EEEE", locale).format(Date(dayStart))
+        else -> {
+            val day = Calendar.getInstance().apply { timeInMillis = dayStart }
+            val today = Calendar.getInstance().apply { timeInMillis = todayStart }
+            val sameYear = day.get(Calendar.YEAR) == today.get(Calendar.YEAR)
+            val pattern = AndroidDateFormat.getBestDateTimePattern(
+                locale,
+                if (sameYear) "MMMd" else "yMMMd"
+            )
+            SimpleDateFormat(pattern, locale).format(Date(dayStart))
+        }
+    }
+}
+
+private fun historyAbsoluteTime(timestamp: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+private fun HistoryEntity.displayTitle(): String = title.trim().ifBlank { link }
+
+private fun HistoryEntity.matchesHistoryQuery(query: String): Boolean {
+    if (query.isBlank()) return true
+    val platform = historyPlatform(this)
+    val kind = if (sourceType == HistoryEntity.SOURCE_VIDEO) {
+        AppStrings.get(R.string.rs_history_video)
+    } else {
+        AppStrings.get(R.string.rs_history_drive)
+    }
+    val haystack = listOf(
+        title,
+        displayTitle(),
+        platform.name,
+        author,
+        link,
+        pwd,
+        detail,
+        kind
+    ).joinToString(" ").lowercase(Locale.getDefault())
+    return query.trim().lowercase(Locale.getDefault())
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .all { haystack.contains(it) }
+}
+
+@Composable
+private fun historyMeta(item: HistoryEntity): String {
+    val pwdText = if (item.pwd.isNotBlank()) {
+        stringResource(R.string.rs_history_pwd_meta, item.pwd)
+    } else {
+        ""
+    }
+    return buildList {
+        if (item.sourceType == HistoryEntity.SOURCE_VIDEO && item.author.isNotBlank()) {
+            add(item.author)
+        }
+        if (item.detail.isNotBlank()) add(item.detail)
+        if (pwdText.isNotBlank()) add(pwdText)
+    }.joinToString(" · ").ifBlank { item.link }
+}
+
 private fun historyPlatform(item: HistoryEntity): HistoryPlatform {
     if (item.sourceType == HistoryEntity.SOURCE_VIDEO) {
         val platform = VideoPlatform.entries.firstOrNull { it.name == item.platform }
         return HistoryPlatform(
-            name = platform?.displayName ?: item.platform.ifBlank { stringResource(R.string.rs_history_video) },
+            name = platform?.displayName
+                ?: item.platform.ifBlank { AppStrings.get(R.string.rs_history_video) },
             logo = platform?.logoRes()
         )
     }
@@ -517,37 +1359,23 @@ private fun historyPlatform(item: HistoryEntity): HistoryPlatform {
         name = when {
             item.platform == SharePlatform.GITHUB.name -> "GitHub"
             platform != null -> platform.displayName
-            else -> item.platform.ifBlank { stringResource(R.string.rs_history_drive) }
+            else -> item.platform.ifBlank { AppStrings.get(R.string.rs_history_drive) }
         },
         logo = platform?.logoRes()
     )
 }
 
-@Composable
-private fun HistoryEmpty(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            Icons.Outlined.History,
-            contentDescription = null,
-            modifier = Modifier.size(42.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.rs_history_empty), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.rs_history_empty_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun secureCoverUrl(cover: String): String? {
+    val value = cover.trim()
+    if (value.isBlank()) return null
+    return when {
+        value.startsWith("//") -> "https:$value"
+        value.startsWith("http://") -> "https://${value.removePrefix("http://")}"
+        else -> value
     }
 }
 
-private fun copyHistoryLink(context: Context, link: String) {
+private fun copyHistoryText(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("yunx_history_link", link))
+    clipboard.setPrimaryClip(ClipData.newPlainText("yunx_history", text))
 }
