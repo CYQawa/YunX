@@ -48,4 +48,16 @@ class LogRedactorTest {
         assertFalse(line.contains("jwt-secret"))
         assertEquals("download https://cdn.example Cookie=<redacted> access_token=<redacted>", line)
     }
+
+    @Test
+    fun redactsCredentialAfterAuthorizationScheme() {
+        // Authorization 头的值是「scheme + 空格 + 凭证」：只打码 scheme 会把真正的凭证留在导出日志里
+        val bearer = LogRedactor.line("request Authorization: Bearer jwt-secret code=200")
+        assertFalse(bearer.contains("jwt-secret"))
+        assertEquals("request Authorization: <redacted> code=200", bearer)
+
+        val basic = LogRedactor.line("authorization=Basic dXNlcjpwYXNz")
+        assertFalse(basic.contains("dXNlcjpwYXNz"))
+        assertEquals("authorization=<redacted>", basic)
+    }
 }
