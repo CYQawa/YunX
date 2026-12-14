@@ -253,21 +253,23 @@ object XhsParser : VideoParser {
 
         // 原始字段（explore 是 urlDefault）：带水印，图集要经 resolveImages 换算+探测
         val rawImages = imageUrls(note.optJSONArray("imageList")) { rawImageUrlOf(it) }
-        val video = pickVideo(note)
+        val videos = pickVideos(note)
 
         val medias = mutableListOf<VideoMedia>()
         var cover = ""
         var notice = ""
-        if (video != null) {
+        if (videos.isNotEmpty()) {
             // 参考实现用首图当视频封面；封面只是展示用，不逐张探测可用性
             cover = watermarkFreeOrRaw(rawImages.firstOrNull().orEmpty())
-            medias += VideoMedia(
-                url = video.url,
-                kind = VideoMediaKind.VIDEO,
-                fileName = "$base.mp4",
-                headers = mediaHeaders,
-                quality = video.quality
-            )
+            videos.forEachIndexed { index, video ->
+                medias += VideoMedia(
+                    url = video.url,
+                    kind = VideoMediaKind.VIDEO,
+                    fileName = if (index == 0) "$base.mp4" else "${base}_${video.quality}.mp4",
+                    headers = mediaHeaders,
+                    quality = video.quality
+                )
+            }
         } else if (isVideoNote(note)) {
             // ★ 是视频笔记却没取到直链：**明确报错，不要退回图片** —— 把封面图当成作品图返回
             //   比报错更误导（用户会以为这条笔记本来就只解析出图）。
@@ -332,21 +334,23 @@ object XhsParser : VideoParser {
             it.str("urlSizeLarge").ifBlank { it.str("url") }
         }
 
-        val video = pickVideo(note)
+        val videos = pickVideos(note)
 
         val medias = mutableListOf<VideoMedia>()
         var cover = ""
         var notice = ""
-        if (video != null) {
+        if (videos.isNotEmpty()) {
             // 封面只是展示用（preload 只有一张、最干净），不单独探测可用性
             cover = watermarkFreeOrRaw((preloadImages.ifEmpty { rawNoteImages }).firstOrNull().orEmpty())
-            medias += VideoMedia(
-                url = video.url,
-                kind = VideoMediaKind.VIDEO,
-                fileName = "$base.mp4",
-                headers = mediaHeaders,
-                quality = video.quality
-            )
+            videos.forEachIndexed { index, video ->
+                medias += VideoMedia(
+                    url = video.url,
+                    kind = VideoMediaKind.VIDEO,
+                    fileName = if (index == 0) "$base.mp4" else "${base}_${video.quality}.mp4",
+                    headers = mediaHeaders,
+                    quality = video.quality
+                )
+            }
         } else {
             val images = resolveImages(rawNoteImages, mediaHeaders)
             images.urls.forEachIndexed { index, url ->
@@ -388,15 +392,28 @@ object XhsParser : VideoParser {
     private fun isVideoNote(note: JSONObject): Boolean = note.optJSONObject("video") != null
 
     /** 取视频直链：`<note>.video.media.stream` 按 h265 → h264 → av1 → h266 取第一条 masterUrl */
-    private fun pickVideo(note: JSONObject): VideoPick? {
-        val stream = note.optJSONObject("video")?.optJSONObject("media")?.optJSONObject("stream") ?: return null
+    /**
+     * 一条笔记里**所有**可下的码流，按 streamOrder 的优先级排。
+     *
+     * 以前只返回第一条：小红书同一条视频常同时给 h265/h264/av1 三份，
+     * 只取一份的话用户在结果页连「换一档」的余地都没有（分辨率还不一定最高）。
+     * 标签优先用流里的 height（1080P 这种用户看得懂），没有才退回编码器名。
+     */
+    private fun pickVideos(note: JSONObject): List<VideoPick> {
+        val stream = note.optJSONObject("video")?.optJSONObject("media")?.optJSONObject("stream")
+            ?: return emptyList()
+        val picks = mutableListOf<VideoPick>()
         for ((key, label) in streamOrder) {
             val first = stream.optJSONArray(key)?.optJSONObject(0) ?: continue
-            // 字段名历史上出现过两种写法，都认
+            // 字段名历史上出现过两种写法
             val url = first.str("masterUrl").ifBlank { first.str("master_url") }
-            if (url.isNotBlank()) return VideoPick(url, label)
+            if (url.isBlank()) continue
+            val height = first.optInt("height", 0)
+            val quality = if (height in 144..4320) "${height}P" else label
+            if (picks.none { it.url == url }) picks += VideoPick(url, quality)
         }
-        return null
+        // 分辨率高的排前面：结果页「下载最清晰的视频」直接取第一条
+        return picks.sortedByDescending { it.quality.removeSuffix("P").toIntOrNull() ?: 0 }
     }
 
     private fun imageUrls(array: JSONArray?, pick: (JSONObject) -> String): List<String> {
