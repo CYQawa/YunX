@@ -1499,6 +1499,15 @@ class DownloadManager(
     }
 
     /**
+     * 「再试一次也是同一个结果」的失败：不参与 [runTaskWithRetry] 的自动重试。
+     *
+     * 典型场景是 DASH 合轨失败：两轨都已经下完（4K 轨道几十上百 MB），合轨失败是确定性的
+     * （编码不受支持 / 轨道不配套），重试只会把整个文件重下一遍 —— 用户看到的就是
+     * 「下完了、进度归零、又开始下」。所以这类错误直接落成失败任务，把原因写清楚。
+     */
+    private class NonRetryableDownloadException(message: String) : Exception(message)
+
+    /**
      * 执行任务并支持失败自动重试（断点续传，part 文件保留）。
      * 同时负责「最大同时下载任务数」并发许可的获取/释放。
      */
@@ -1515,6 +1524,9 @@ class DownloadManager(
                     runTask(id, headers)
                     return
                 } catch (e: CancellationException) {
+                    throw e
+                } catch (e: NonRetryableDownloadException) {
+                    Log.d(TAG, "runTaskWithRetry: id=$id 不重试（确定性失败）：${e.message}")
                     throw e
                 } catch (e: Exception) {
                     attempts++
@@ -2324,7 +2336,9 @@ class DownloadManager(
                 DashMuxer.mux(videoFile, audioFile, mergedFile) { reportDashMergeProgress(it) }
             }
             if (!muxOk) {
-                throw IllegalStateException(AppStrings.get(R.string.ed_dash_mux_failed))
+                // 两轨都已下完，合轨失败是确定性的（编码/mime 不受支持、轨道不配套），
+                // 重试等于整个文件重下一遍，直接落失败并保留原因
+                throw NonRetryableDownloadException(AppStrings.get(R.string.ed_dash_mux_failed))
             }
             // Android 9- 保存前检查存储权限（动态申请，授权后继续；无权限则报错提示）
             if (!storagePermissionProvider()) {
