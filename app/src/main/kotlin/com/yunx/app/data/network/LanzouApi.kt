@@ -1054,8 +1054,19 @@ class LanzouApi(
         return ""
     }
 
-    private fun jsVar(html: String, name: String): String? =
-        Regex("""(?:(?:var|let|const)\s+)?$name\s*=\s*['"]([^'"]*)['"]""").find(html)?.groupValues?.get(1)
+    /**
+     * 读取 JS 字符串变量的**最后一个非空赋值**。
+     *
+     * ★ 不能取第一个匹配：新版蓝奏页面会先声明一个空占位再赋真值，例如
+     *   `var isngis = ''; var isngis = 'A2UFO…';`（issue #343）。取第一个会拿到空串，
+     *   导致 `dataObjects` 里的 `sign` 被当成空、最终报「缺少下载参数」。
+     * ★ 变量名左侧加边界，避免把 `postsign = 'c'` 这类别的变量误当成 `sign`。
+     */
+    internal fun jsVar(html: String, name: String): String? =
+        Regex("""(?:(?:var|let|const)\s+)?(?<![A-Za-z0-9_$])$name\s*=\s*['"]([^'"]*)['"]""")
+            .findAll(html)
+            .map { it.groupValues[1] }
+            .lastOrNull { it.isNotEmpty() }
 
     /** 读取未加引号的 JS 变量值（如 `var kdns = 0`）。 */
     private fun jsVarRaw(html: String, name: String): String? =
