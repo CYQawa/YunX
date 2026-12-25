@@ -1,0 +1,107 @@
+name: 通用 Bug 报告
+description: 报告闪退、界面异常、解析器外的功能故障或兼容性问题
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先检查是否已有相同 Issue，并确认问题仍可使用最新版本复现。
+
+        请勿上传 Cookie、Token、手机号、账号信息或包含隐私内容的截图。
+
+  - type: input
+    id: app-version
+    attributes:
+      label: 应用版本
+      description: 可在“设置 → 关于”中查看；Nightly 请填写构建日期或 Commit。
+      placeholder: 例如 v1.3.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 问题模块
+      options:
+        - 首页 / 解析
+        - 视频或图集解析
+        - 网盘登录
+        - 下载管理
+        - 在线预览或播放
+        - 设置与备份
+        - 界面与交互
+        - 分享或剪贴板
+        - 构建或兼容性
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: device
+    attributes:
+      label: 设备与系统
+      description: 手机型号、Android 版本、ROM/系统版本和 Android System WebView 版本。
+      placeholder: 例如 Pixel 8 / Android 15 / Stock / WebView 131.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简要说明问题发生在什么流程中，以及问题出现前后的操作。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开应用
+        2. 进入...
+        3. 点击...
+        4. 看到...
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果与复现率
+      description: 说明报错、闪退、卡住、数据丢失或界面异常，并填写复现次数。
+      placeholder: 例如：连续启动 5 次，只有 1 次闪退；或每次操作都会复现。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+      placeholder: 正常情况下应该发生什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 截图或日志
+      description: 涉及网络、登录或下载时请导出日志并脱敏；界面问题请附修改前后或异常状态截图。
+
+  - type: textarea
+    id: attempts
+    attributes:
+      label: 已尝试的处理
+      description: 最新版本、清除缓存或数据、切换网络、重新登录、重启应用等。
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交检查
+      options:
+        - label: 我已移除 Cookie、Token、密码、手机号、真实姓名及其他敏感信息。
+          required: true
+        - label: 我已填写应用版本、设备系统、复现步骤和期望结果。
+          required: true

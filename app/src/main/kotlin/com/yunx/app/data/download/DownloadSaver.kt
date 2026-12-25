@@ -92,13 +92,17 @@ object DownloadSaver {
      *
      * @param fileName 可为**相对路径**（如 "文件夹A/子/文件.mp4"，用于下载整个文件夹保持目录结构）；
      *                 纯文件名时保存到根目录。
-     * @param targetDirUri 自定义保存目录（SAF tree Uri，content://...）；null 时用系统默认 Download
+     * @param targetDirUri 自定义保存目录（SAF tree Uri，content://...）；null 时用系统默认目录
+     * @param forceDownloadsCollection true = 统一写入 `MediaStore.Downloads`（Download 目录），
+     *        不按 MIME 分流到 Pictures/Movies/Music。用于必须**同目录同基名**的成对文件（如 vivo 实况照片
+     *        的 JPG + MP4）；否则图片/视频会被分到不同目录，导致系统相册无法配对识别。
      * @return 保存目的地；路径非法/无可用目标时返回 null
      */
     fun openDestination(
         context: Context,
         fileName: String,
-        targetDirUri: String? = null
+        targetDirUri: String? = null,
+        forceDownloadsCollection: Boolean = false
     ): DownloadDestination? {
         val safePath = DownloadPathPolicy.sanitize(
             fileName,
@@ -115,7 +119,7 @@ object DownloadSaver {
         }
         // 默认目录：Android 10+ 优先 MediaStore；失败则回退传统文件路径（Android 9- 可用）
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            mediaStoreDestination(context, safeName, safeDir)?.let { return it }
+            mediaStoreDestination(context, safeName, safeDir, forceDownloadsCollection)?.let { return it }
             Log.e(TAG, "MediaStore 目标创建失败，回退传统路径：$safeDir/$safeName")
         }
         return legacyDestination(safeName, safeDir)
@@ -124,10 +128,17 @@ object DownloadSaver {
     /**
      * 保存文件到下载目录（小文件/一次性拷贝场景，如 HLS 转码流）。
      * 内部即 [openDestination] + 拷贝 + commit，失败自动 abort 半成品。
+     * @param forceDownloadsCollection 见 [openDestination]
      * @return 保存成功后的标识（MediaStore uri 字符串 / SAF 文档 uri / 文件绝对路径）；失败返回 null
      */
-    fun save(context: Context, fileName: String, source: File, targetDirUri: String? = null): String? {
-        val dest = openDestination(context, fileName, targetDirUri) ?: return null
+    fun save(
+        context: Context,
+        fileName: String,
+        source: File,
+        targetDirUri: String? = null,
+        forceDownloadsCollection: Boolean = false
+    ): String? {
+        val dest = openDestination(context, fileName, targetDirUri, forceDownloadsCollection) ?: return null
         return try {
             val out = dest.open() ?: throw IllegalStateException(AppStrings.get(R.string.ed_open_target_failed))
             out.use { o -> source.inputStream().use { it.copyTo(o, COPY_BUFFER_SIZE) } }
@@ -138,6 +149,29 @@ object DownloadSaver {
             dest.abort()
             null
         }
+    }
+
+    /**
+     * 原生动图的 JPG + MP4 必须**同目录、同基名**保存；第二个失败时回滚第一个。
+     * ★ 默认目录下强制两个文件都写进 Downloads，不能按 MIME 分流到 Pictures / Movies ——
+     *   分到两个目录后相册无法把它们识别为一张动态照片（#313）。
+     */
+    fun savePair(
+        context: Context,
+        imageName: String,
+        imageFile: File,
+        videoName: String,
+        videoFile: File,
+        targetDirUri: String? = null
+    ): Pair<String, String>? {
+        val imagePath = save(context, imageName, imageFile, targetDirUri, forceDownloadsCollection = true)
+            ?: return null
+        val videoPath = save(context, videoName, videoFile, targetDirUri, forceDownloadsCollection = true)
+        if (videoPath == null) {
+            delete(context, imagePath)
+            return null
+        }
+        return imagePath to videoPath
     }
 
     /**
@@ -235,24 +269,39 @@ object DownloadSaver {
     private fun mediaStoreDestination(
         context: Context,
         fileName: String,
-        subDir: String
+        subDir: String,
+        forceDownloadsCollection: Boolean = false
     ): DownloadDestination? {
         val resolver = context.contentResolver
-        val relativePath = if (subDir.isBlank()) {
-            Environment.DIRECTORY_DOWNLOADS
-        } else {
-            "${Environment.DIRECTORY_DOWNLOADS}/$subDir"
+        // ★ 图片/视频/音频要写进各自的媒体集合：只塞进 Downloads 时系统相册不索引它们，
+        //   「在相册里打开」会一进去就退回（用户报的闪退就是这条链路的末端表现）。
+        //   forceDownloadsCollection 例外：成对文件必须同目录（见 savePair）。
+        val mime = mimeOf(fileName)
+        val collection = when {
+            forceDownloadsCollection -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            mime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
         }
+        val baseDir = when {
+            forceDownloadsCollection -> Environment.DIRECTORY_DOWNLOADS
+            mime.startsWith("image/") -> Environment.DIRECTORY_PICTURES
+            mime.startsWith("video/") -> Environment.DIRECTORY_MOVIES
+            mime.startsWith("audio/") -> Environment.DIRECTORY_MUSIC
+            else -> Environment.DIRECTORY_DOWNLOADS
+        }
+        val relativePath = if (subDir.isBlank()) baseDir else "$baseDir/$subDir"
         for (candidate in nameCandidates(fileName)) {
             try {
-                if (mediaStoreNameExists(resolver, candidate, relativePath)) continue
+                if (mediaStoreNameExists(resolver, collection, candidate, relativePath)) continue
                 val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, candidate)
-                    put(MediaStore.Downloads.MIME_TYPE, mimeOf(candidate))
-                    put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
-                    put(MediaStore.Downloads.IS_PENDING, 1)
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, candidate)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(candidate))
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: continue
+                val uri = resolver.insert(collection, values) ?: continue
                 return DownloadDestination(
                     path = uri.toString(),
                     openStream = { resolver.openOutputStream(uri) },
@@ -313,13 +362,14 @@ object DownloadSaver {
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun mediaStoreNameExists(
         resolver: ContentResolver,
+        collection: Uri,
         fileName: String,
         relativePath: String
     ): Boolean = runCatching {
-            val selection = "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?"
-            val projection = arrayOf(MediaStore.Downloads._ID)
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
             resolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                collection,
                 projection,
                 selection,
                 arrayOf(fileName, relativePath),
@@ -347,20 +397,25 @@ object DownloadSaver {
         val cutoffSec = System.currentTimeMillis() / 1000 - PENDING_PURGE_AGE_SEC
         return runCatching {
             val targets = mutableListOf<Uri>()
-            resolver.query(
+            // ★ 图片/视频/音频的 IS_PENDING 记录现在分别落在各自集合里，必须逐个清理，
+            //   只查 Downloads 会把它们留下。
+            val collections = listOf(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Downloads._ID),
-                "${MediaStore.Downloads.IS_PENDING}=1 AND ${MediaStore.Downloads.DATE_ADDED}<?",
-                arrayOf(cutoffSec.toString()),
-                null
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    targets.add(
-                        ContentUris.withAppendedId(
-                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                            cursor.getLong(0)
-                        )
-                    )
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            )
+            collections.forEach { collection ->
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    "${MediaStore.MediaColumns.IS_PENDING}=1 AND ${MediaStore.MediaColumns.DATE_ADDED}<?",
+                    arrayOf(cutoffSec.toString()),
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        targets.add(ContentUris.withAppendedId(collection, cursor.getLong(0)))
+                    }
                 }
             }
             var deleted = 0
@@ -372,13 +427,22 @@ object DownloadSaver {
         }.onFailure { Log.e(TAG, "清理未完成下载记录失败: ${it.message}") }.getOrDefault(0)
     }
 
+    /** 多文件任务在 savePath 中用换行分隔；界面打开时只使用主文件。 */
+    fun primaryPath(savePath: String): String =
+        savePath.lineSequence().firstOrNull()?.trim().orEmpty()
+
     /**
      * 删除已保存的本地文件（配合任务删除）。
-     * @param savePath 保存时返回的 MediaStore uri 字符串 / SAF 文档 uri / 文件绝对路径
-     * @return 是否删除成功（false 表示未找到或删除失败）
+     * @param savePath 保存时返回的一个或多个路径，兼容旧的单路径记录
+     * @return 是否全部删除成功（false 表示至少一个未找到或删除失败）
      */
     fun delete(context: Context, savePath: String): Boolean {
-        if (savePath.isBlank()) return false
+        val paths = savePath.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+        // 先尝试每个文件，再汇总结果，避免首个失败后留下配对文件。
+        return paths.isNotEmpty() && paths.map { deleteOne(context, it) }.all { it }
+    }
+
+    private fun deleteOne(context: Context, savePath: String): Boolean {
         return runCatching {
             if (savePath.startsWith("content://")) {
                 val uri = Uri.parse(savePath)
@@ -456,7 +520,7 @@ object DownloadSaver {
         }.getOrDefault(false)
     }
 
-    private fun mimeOf(fileName: String): String {
+    internal fun mimeOf(fileName: String): String {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when (ext) {
             "pdf" -> "application/pdf"
@@ -466,7 +530,14 @@ object DownloadSaver {
             // 「仅下载音频」的产物（AAC in MP4）与 B站 DASH 音轨：少了这个分支会落成
             // application/octet-stream，相册/音乐播放器按类型筛选时就看不到它们
             "m4a", "m4s" -> "audio/mp4"
-            "jpg", "jpeg", "png", "gif", "webp" -> "image/jpeg"
+            // ★ 图片必须**按真实扩展名**给 MIME：SAF 的 createDocument 会在「MIME 与扩展名不符」时
+            //   自动补一个扩展名（image/jpeg + xxx.png → xxx.png.jpg）。以前这里把 jpg/png/gif/webp
+            //   全归成 image/jpeg，用户就下到了 `.png.jpg` 这种双扩展名文件。
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "bmp" -> "image/bmp"
             "txt", "md", "log" -> "text/plain"
             else -> "application/octet-stream"
         }

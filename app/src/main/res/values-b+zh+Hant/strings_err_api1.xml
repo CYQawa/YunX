@@ -94,4 +94,11 @@
     <string name="e1_115_download_protocol_key_16">115 下載協定要求 16 位元組 key</string>
     <string name="e1_115_download_response_length">115 下載回應長度異常</string>
     <string name="e1_115_download_missing_rsa_sep">115 下載回應缺少 RSA 分隔符</string>
+
+    <!-- 百度 locatedownload / P2P 身份降级（PR#240 评审修复） -->
+    <string name="e1_baidu_missing_bduss">百度登入態缺少 BDUSS，請重新登入</string>
+    <string name="e1_baidu_no_cdn_link">百度未回傳可用的明文 CDN 下載連結</string>
+    <string name="e1_baidu_p2p_identity_failed">取得百度 P2P 身分失敗，且沒有可回退的 CDN 連結</string>
+    <string name="e1_baidu_p2p_resource_failed">百度 P2P 資源初始化失敗，且沒有可回退的 CDN 連結</string>
+    <string name="e1_baidu_p2p_size_unknown">百度 P2P 缺少檔案大小，且沒有可回退的 CDN 連結</string>
 </resources>

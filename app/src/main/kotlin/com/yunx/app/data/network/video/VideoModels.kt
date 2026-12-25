@@ -56,9 +56,9 @@ data class VideoMedia(
      * 动图（Live Photo）的**动图资源直链**：微博是 `pics[].videoSrc`（`.mov`），抖音是
      * `images[].video.playAddr`（mp4），快手目前拿不到。
      *
-     * 非空表示这张「照片」其实是会动的：下载时把它与 [url] 的静图合成为一张**动态照片**
-     * （Motion Photo 单文件：静图 JPEG + 尾部追加 MP4 + XMP，见 `MotionPhotoWriter`），
-     * 产物仍是 `.jpg` —— 安卓相册（小米/OPPO/vivo 系）会显示成会动的照片，iPhone 上只是普通图片。
+     * 非空表示这张「照片」其实是会动的：下载时把它与 [url] 的静图合成为相册认可的动态照片。
+     * 默认是 Motion Photo 单文件；iQOO Neo9S Pro+（V2403A）使用 JPG + MP4 双文件，
+     * 两种结构均见 `MotionPhotoWriter`。iPhone 上只显示普通图片。
      *
      * 媒体类型保持 [VideoMediaKind.IMAGE]，所以结果页的网格/多选/批量下载都不受影响；
      * 空 = 普通静图。
@@ -69,7 +69,7 @@ data class VideoMedia(
 /**
  * 一次解析的结果：**一个作品**（视频/图文/图集）。
  *
- * 不落库（不做历史记录），只在解析页内存里存活，所以字段可以随意增删，不需要 Room 迁移。
+ * 完整解析结果不落库；独立解析历史表只保存用于再次解析的链接与轻量标题/作者摘要，直链及请求头仍仅在内存中存活。
  */
 data class VideoParseResult(
     val platform: VideoPlatform,
@@ -99,6 +99,7 @@ data class VideoParseResult(
 ) {
     val videoCount: Int get() = medias.count { it.kind == VideoMediaKind.VIDEO }
     val imageCount: Int get() = medias.count { it.kind == VideoMediaKind.IMAGE }
+    val audioCount: Int get() = medias.count { it.kind == VideoMediaKind.AUDIO }
 }
 
 /** 解析失败的原因分类 —— 决定给用户看什么话，而不是把 HTTP 状态码甩出去 */

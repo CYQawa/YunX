@@ -263,7 +263,7 @@ object DownloadDebugLog {
             appendLine("平均速度：${task.avgSpeed} B/s")
             appendLine("执行器：${task.engineTaskId.ifBlank { "内置分片下载器" }}")
             appendLine("直链：${LogRedactor.url(task.url)}")
-            appendLine("保存路径：${task.savePath.ifBlank { "-" }}")
+            appendLine("保存路径：${task.savePath.replace("\n", " | ").ifBlank { "-" }}")
             if (task.errorMsg.isNotBlank()) appendLine("失败原因：${task.errorMsg}")
             appendLine()
             appendLine("========== 事件流（主要变更节点 / 错误节点）==========")

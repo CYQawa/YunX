@@ -23,12 +23,16 @@ import java.net.URI
 /** Redacts capability-bearing URL paths, queries, fragments and user info. */
 object LogRedactor {
     private val absoluteUrl = Regex("""https?://[^\s\"'<>]+""", RegexOption.IGNORE_CASE)
+    // 值前可带 Authorization 的认证方案（`Bearer xxx` / `Basic xxx`）：方案与凭证中间有空格，
+    // 只匹配第一个词会只打码 `Bearer`、把真正的凭证留在导出日志里，所以方案与凭证一起打码。
     private val secretAssignment = Regex(
-        """(?i)\b(cookie|authorization|access[_-]?token|refresh[_-]?token|captcha[_-]?token|bduss|stoken|__puus|__pus|rmkey|signature|sign)\b(\s*[=:]\s*)([^\s,;]+)"""
+        """(?i)\b(cookie|authorization|access[_-]?token|refresh[_-]?token|captcha[_-]?token|bduss|stoken|__puus|__pus|rmkey|signature|sign)\b(\s*[=:]\s*)((?:(?:bearer|basic|token)\s+)?[^\s,;]+)"""
     )
 
     fun url(value: Any?): String {
         val raw = value?.toString()?.takeIf { it.isNotBlank() } ?: return "<none>"
+        // P2P 快照本身包含 fgid/密钥/CDN 候选，长度可达数 KB；日志只保留协议名。
+        if (raw.startsWith("baidu-p2p://", ignoreCase = true)) return "baidu-p2p://<redacted>"
         return runCatching {
             val uri = URI(raw)
             val scheme = uri.scheme?.lowercase() ?: return@runCatching "<relative-url>"

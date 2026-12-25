@@ -32,6 +32,7 @@
     <string name="rs_platform_ilanzou">Lanczou Youxiang</string>
     <string name="rs_platform_lanzou">Lanczou Drive</string>
     <string name="rs_platform_generic">Drive</string>
+    <string name="rs_platform_magnet">Magnet Link</string>
 
     <!-- Platform short labels (home shortcut tiles) -->
     <string name="rs_short_quark">Quark</string>

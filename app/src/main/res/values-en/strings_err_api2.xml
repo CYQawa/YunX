@@ -11,6 +11,7 @@
     <string name="e2_starsea_too_long">Command is too long</string>
     <string name="e2_starsea_rate_limited">Command parsing service is rate limited, please try again later</string>
     <string name="e2_starsea_unavailable">Command parsing service address is unavailable</string>
+    <string name="e2_kouling_service_unavailable">The command service is temporarily unavailable. Please try again later.</string>
     <string name="e2_starsea_http_failed">Failed to parse command (HTTP %1$d)</string>
 
     <!-- 123 cloud drive login -->

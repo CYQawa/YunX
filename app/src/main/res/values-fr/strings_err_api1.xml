@@ -94,4 +94,11 @@
     <string name="e1_115_download_protocol_key_16">Le protocole de téléchargement 115 requiert une clé de 16 octets</string>
     <string name="e1_115_download_response_length">Longueur anormale dans la réponse de téléchargement 115</string>
     <string name="e1_115_download_missing_rsa_sep">La réponse de téléchargement 115 ne contient pas le séparateur RSA</string>
+
+    <!-- 百度 locatedownload / P2P 身份降级（PR#240 评审修复） -->
+    <string name="e1_baidu_missing_bduss">La session Baidu ne contient pas BDUSS. Veuillez vous reconnecter.</string>
+    <string name="e1_baidu_no_cdn_link">Baidu n\'a pas renvoyé de lien CDN en clair utilisable</string>
+    <string name="e1_baidu_p2p_identity_failed">Impossible d\'obtenir l\'identité P2P Baidu, et aucun lien CDN de secours n\'est disponible</string>
+    <string name="e1_baidu_p2p_resource_failed">Impossible d\'initialiser la ressource P2P Baidu, et aucun lien CDN de secours n\'est disponible</string>
+    <string name="e1_baidu_p2p_size_unknown">La taille du fichier P2P Baidu est inconnue, et aucun lien CDN de secours n\'est disponible</string>
 </resources>

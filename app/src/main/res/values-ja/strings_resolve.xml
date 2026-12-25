@@ -32,6 +32,7 @@
     <string name="rs_platform_ilanzou">藍奏雲優享版</string>
     <string name="rs_platform_lanzou">藍奏雲ドライブ</string>
     <string name="rs_platform_generic">ドライブ</string>
+    <string name="rs_platform_magnet">マグネットリンク</string>
 
     <!-- プラットフォーム短縮名（ホームショートカットのタイル） -->
     <string name="rs_short_quark">クォーク</string>

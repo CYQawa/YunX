@@ -11,6 +11,7 @@
     <string name="e2_starsea_too_long">La commande est trop longue</string>
     <string name="e2_starsea_rate_limited">Le service d\'analyse de commandes est limité, veuillez réessayer plus tard</string>
     <string name="e2_starsea_unavailable">L\'adresse du service d\'analyse de commandes est indisponible</string>
+    <string name="e2_kouling_service_unavailable">Le service de commandes est temporairement indisponible. Veuillez réessayer plus tard.</string>
     <string name="e2_starsea_http_failed">Échec de l\'analyse de la commande (HTTP %1$d)</string>
 
     <!-- Connexion à 123 cloud drive -->

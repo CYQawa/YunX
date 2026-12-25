@@ -111,12 +111,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.yunx.app.R
 import com.yunx.app.data.db.DownloadTaskEntity
+import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.download.DownloadStats
 import com.yunx.app.data.download.MagnetLink
+import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.util.AppStrings
 import com.yunx.app.ui.viewmodel.DownloadViewModel
 import com.yunx.app.ui.components.FileNameText
+import com.yunx.app.ui.components.YunXWavyLoading
 import com.yunx.app.ui.components.YunXWavyProgress
 import com.yunx.app.ui.theme.effectsDefault
 import com.yunx.app.ui.theme.effectsFast
@@ -128,6 +131,36 @@ import java.io.File
  * 下载页：任务列表（分片多线程下载 / 断点续传）、进度展示、暂停/继续/删除/打开。
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/** 下载页混排条目：单文件（folder = null）或一个「文件夹组」 */
+private data class DownloadListEntry(
+    val key: String,
+    val sortTime: Long,
+    val folder: String?,
+    val tasks: List<DownloadTaskEntity>
+)
+
+/**
+ * 把任务摊成「单文件 + 文件夹组」并**统一按创建时间倒序**。
+ *
+ * 组的时间取组内最新一条；时间相同用 key 兜底，保证顺序稳定（同一批入队的任务 createTime 常相同）。
+ */
+private fun buildDownloadEntries(tasks: List<DownloadTaskEntity>): List<DownloadListEntry> {
+    val singles = tasks.filter { !it.fileName.contains('/') }
+        .map { DownloadListEntry("task_${it.id}", it.createTime, null, listOf(it)) }
+    val groups = tasks.filter { it.fileName.contains('/') }
+        .groupBy { it.fileName.substringBefore('/') }
+        .map { (folder, list) ->
+            DownloadListEntry(
+                key = "folder_$folder",
+                sortTime = list.maxOf { it.createTime },
+                folder = folder,
+                tasks = list
+            )
+        }
+    return (singles + groups)
+        .sortedWith(compareByDescending<DownloadListEntry> { it.sortTime }.thenBy { it.key })
+}
+
 @Composable
 fun DownloadScreen(
     scrollBehavior: TopAppBarScrollBehavior,
@@ -214,6 +247,8 @@ fun DownloadScreen(
                     onResumeAll = { viewModel.resumeAll() },
                     onDeleteAll = { showDeleteAllConfirm = true }
                 )
+                // 单文件任务与「文件夹组」混排，统一按创建时间倒序（Composable 上下文里算，LazyColumn 的 item 块不是 @Composable）。
+                val entries = remember(tasks) { buildDownloadEntries(tasks) }
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -222,30 +257,26 @@ fun DownloadScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 根目录任务（无相对路径）单独显示
-                    val rootTasks = tasks.filter { !it.fileName.contains('/') }
-                    // 文件夹下载任务：按「顶级目录」分组（整个文件夹归为一组，内部子文件夹不拆开）
-                    val folderGroups = tasks.filter { it.fileName.contains('/') }
-                        .groupBy { it.fileName.substringBefore('/') }
-
-                    items(rootTasks, key = { it.id }) { task ->
-                        DownloadTaskCard(
-                            task = task,
-                            stats = stats[task.id],
-                            onPause = { viewModel.pause(task.id) },
-                            onResume = { viewModel.resume(task.id) },
-                            onRemove = { pendingDelete = task },
-                            onRedownload = { viewModel.redownload(task) },
-                            downloadDebug = downloadDebug,
-                            onOpenDebug = { debugTaskId = it }
-                        )
-                    }
-
-                    folderGroups.forEach { (folder, groupTasks) ->
-                        item(key = "folder_$folder") {
+                    // 单文件任务与「文件夹组」混排，统一按创建时间倒序。
+                    // 以前组永远排在所有单文件之后 —— 批量下载（如公众号多图）刚建完就沉到底部，像没加进来。
+                    items(entries, key = { it.key }) { entry ->
+                        val folder = entry.folder
+                        if (folder == null) {
+                            val task = entry.tasks.first()
+                            DownloadTaskCard(
+                                task = task,
+                                stats = stats[task.id],
+                                onPause = { viewModel.pause(task.id) },
+                                onResume = { viewModel.resume(task.id) },
+                                onRemove = { pendingDelete = task },
+                                onRedownload = { viewModel.redownload(task) },
+                                downloadDebug = downloadDebug,
+                                onOpenDebug = { debugTaskId = it }
+                            )
+                        } else {
                             FolderDownloadGroup(
                                 folder = folder,
-                                tasks = groupTasks,
+                                tasks = entry.tasks,
                                 stats = stats,
                                 onPause = { viewModel.pause(it) },
                                 onResume = { viewModel.resume(it) },
@@ -309,9 +340,9 @@ fun DownloadScreen(
     // 删除全部任务二次确认（可选同时删除本地文件）
     if (showDeleteAllConfirm) {
         var deleteAllLocal by remember { mutableStateOf(false) }
-        val hasCompletedFile = tasks.any {
-            it.status == DownloadTaskEntity.STATUS_COMPLETED && it.savePath.isNotBlank()
-        }
+        // 只要库里记着已保存的文件路径就给「同时删除」选项：历史上「完成瞬间被暂停」
+        // 会把任务写成 PAUSED，此时文件已在下载目录里，旧的 COMPLETED 判断会让它删不掉（issue #245）
+        val hasCompletedFile = tasks.any { it.savePath.isNotBlank() }
         AlertDialog(
             onDismissRequest = { showDeleteAllConfirm = false },
             title = { Text(stringResource(R.string.dl_delete_all_title)) },
@@ -439,7 +470,8 @@ private fun DeleteConfirmDialog(
     onConfirm: (deleteLocal: Boolean) -> Unit
 ) {
     var deleteLocal by remember { mutableStateOf(false) }
-    val hasLocalFile = task.status == DownloadTaskEntity.STATUS_COMPLETED && task.savePath.isNotBlank()
+    // 同上：PAUSED/FAILED 但库里已有 savePath 的遗留任务也要能连带删掉已保存的文件
+    val hasLocalFile = task.savePath.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -574,12 +606,20 @@ private fun FolderDownloadGroup(
     var expanded by rememberSaveable { mutableStateOf(true) }
     val completed = tasks.count { it.status == DownloadTaskEntity.STATUS_COMPLETED }
     val totalSize = tasks.sumOf { it.totalSize }
-    // 聚合显示钳制：任何单项竞态残留都不会让"已下载 > 总大小"
-    val downloaded = minOf(tasks.sumOf { it.downloadedSize }, totalSize)
+    // 聚合显示钳制：任何单项竞态残留都不会让"已下载 > 总大小"；
+    // 但总大小未知（=0）时不能用 0 去钳，否则已下载量会被抹成 0（多图无进度的另一半原因）
+    val rawDownloaded = tasks.sumOf { it.downloadedSize }
+    val downloaded = if (totalSize > 0) minOf(rawDownloaded, totalSize) else rawDownloaded
     val fraction = if (totalSize > 0) {
         (downloaded.toFloat() / totalSize).coerceIn(0f, 1f)
     } else 0f
     val done = completed == tasks.size
+    // ★ 组内任一任务总大小未知（例如图床不返回 Content-Length）且还在下载时，
+    //   合计分母是 0，进度条与百分比都会永远停在 0 —— 这里切到「不确定进度」，
+    //   至少让用户看到正在下载、以及已下载多少字节。
+    val unknownTotal = !done && totalSize <= 0L && tasks.any {
+        it.status == DownloadTaskEntity.STATUS_DOWNLOADING || it.status == DownloadTaskEntity.STATUS_PENDING
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -621,10 +661,15 @@ private fun FolderDownloadGroup(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = stringResource(
-                            R.string.dl_folder_count,
-                            completed, tasks.size, formatSize(downloaded), formatSize(totalSize)
-                        ),
+                        text = if (unknownTotal) {
+                            // 总大小未知时不显示「x / 0 B」这种误导性数字，只报已下载量
+                            "$completed/${tasks.size}${stringResource(R.string.dl_separator)}${formatSize(downloaded)}"
+                        } else {
+                            stringResource(
+                                R.string.dl_folder_count,
+                                completed, tasks.size, formatSize(downloaded), formatSize(totalSize)
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -643,7 +688,8 @@ private fun FolderDownloadGroup(
                         text = when {
                             done -> stringResource(R.string.dl_status_done)
                             merging -> stringResource(R.string.dl_status_merging)
-                            else -> "${(fraction * 100).toInt()}%"
+                            else -> if (unknownTotal) stringResource(R.string.dl_unknown_progress)
+                            else "${(fraction * 100).toInt()}%"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -672,15 +718,24 @@ private fun FolderDownloadGroup(
                 Column {
                     // 总体进度条（已完成时隐藏）；Expressive 波浪进度条（仅在有子任务下载中时起伏）
                     if (!done) {
-                        YunXWavyProgress(
-                            progress = { fraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            waving = tasks.any { it.status == DownloadTaskEntity.STATUS_DOWNLOADING }
-                        )
+                        if (unknownTotal) {
+                            // 大小未知：流动动画（indeterminate），而不是永远 0% 的死进度条
+                            YunXWavyLoading(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                            )
+                        } else {
+                            YunXWavyProgress(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                waving = tasks.any { it.status == DownloadTaskEntity.STATUS_DOWNLOADING }
+                            )
+                        }
                     }
                     // 子任务列表（紧凑行，含子文件夹内文件）
                     Column(
@@ -813,7 +868,7 @@ private fun DownloadSubTaskRow(
                         )
                     }
                     DownloadTaskEntity.STATUS_COMPLETED -> IconButton(
-                        onClick = { openSavedFile(context, task.savePath) },
+                        onClick = { openSavedFile(context, DownloadSaver.primaryPath(task.savePath), task.fileName) },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
@@ -866,14 +921,18 @@ private fun DownloadSubTaskRow(
                 },
                 text = {
                     Column {
-                        TextButton(onClick = {
-                            showMenu = false
-                            copyToClipboard(context, task.url)
-                            SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.dl_copy_url))
+                        // ★ 百度 P2P 快照是几 KB 的 base64（含 fgid/uid/加密 key），不是可复制的直链：
+                        //   与 DownloadLinkDialog 口径一致，P2P 任务不提供「复制直链」。
+                        if (!BaiduP2pSpec.isP2p(task.url)) {
+                            TextButton(onClick = {
+                                showMenu = false
+                                copyToClipboard(context, task.url)
+                                SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.dl_copy_url))
+                            }
                         }
                         TextButton(onClick = {
                             showMenu = false
@@ -934,6 +993,9 @@ private fun DownloadTaskCard(
         task.totalSize > 0 -> (task.downloadedSize.toFloat() / task.totalSize).coerceIn(0f, 1f)
         else -> 0f
     }
+    // ★ 总大小未知（图床不给 Content-Length / 不支持 Range）：进度条改「不确定态」，
+    //   文字改报已下载字节 + 速度，否则这张卡片看起来像完全没开始。
+    val unknownTotal = isDownloading && task.totalSize <= 0L && !merging
     // 长按任务卡弹出操作菜单（复制直链 / 重新下载 / 删除）
     var showMenu by remember { mutableStateOf(false) }
 
@@ -995,7 +1057,9 @@ private fun DownloadTaskCard(
                                         DownloadTaskEntity.STATUS_COMPLETED -> Row {
                         // APK 文件：额外显示「安装」按钮
                         if (task.fileName.endsWith(".apk", true)) {
-                            IconButton(onClick = { installApk(context, task.savePath, task.fileName) }) {
+                            IconButton(onClick = {
+                                installApk(context, DownloadSaver.primaryPath(task.savePath), task.fileName)
+                            }) {
                                 Icon(
                                     imageVector = Icons.Outlined.SystemUpdate,
                                     contentDescription = stringResource(R.string.dl_install),
@@ -1004,7 +1068,7 @@ private fun DownloadTaskCard(
                             }
                         }
                         IconButton(onClick = {
-                            openSavedFile(context, task.savePath)
+                            openSavedFile(context, DownloadSaver.primaryPath(task.savePath), task.fileName)
                         }) {
                             Icon(Icons.Outlined.OpenInNew, contentDescription = stringResource(R.string.dl_open), tint = MaterialTheme.colorScheme.primary)
                         }
@@ -1063,16 +1127,20 @@ private fun DownloadTaskCard(
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
-                    YunXWavyProgress(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = when (task.status) {
-                            DownloadTaskEntity.STATUS_FAILED -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.primary
-                        },
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        waving = task.status == DownloadTaskEntity.STATUS_DOWNLOADING
-                    )
+                    if (unknownTotal) {
+                        YunXWavyLoading(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        YunXWavyProgress(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = when (task.status) {
+                                DownloadTaskEntity.STATUS_FAILED -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            waving = task.status == DownloadTaskEntity.STATUS_DOWNLOADING
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
@@ -1091,6 +1159,19 @@ private fun DownloadTaskCard(
                     } else if (merging) {
                         // 合并阶段：底部不要再显示"已下载 100%"，明确告知正在合并
                         stringResource(R.string.dl_merging_size, mergePercent, formatSize(task.totalSize))
+                    } else if (task.totalSize <= 0) {
+                        // 大小未知：报出「下载中 · 3.2 MB · 1.4 MB/s」，不让这一行成为空白
+                        buildString {
+                            val sep = stringResource(R.string.dl_separator)
+                            append(DownloadTaskEntity.statusText(task.status))
+                            append(sep)
+                            append(formatSize(task.downloadedSize))
+                            val speed = stats?.takeIf { isDownloading }?.speed ?: 0L
+                            if (speed > 0) {
+                                append(sep)
+                                append(formatSpeed(speed))
+                            }
+                        }
                     } else {
                         progressText(task)
                     },
@@ -1125,14 +1206,18 @@ private fun DownloadTaskCard(
                 },
                 text = {
                     Column {
-                        TextButton(onClick = {
-                            showMenu = false
-                            copyToClipboard(context, task.url)
-                            SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.dl_copy_url))
+                        // ★ 百度 P2P 快照是几 KB 的 base64（含 fgid/uid/加密 key），不是可复制的直链：
+                        //   与 DownloadLinkDialog 口径一致，P2P 任务不提供「复制直链」。
+                        if (!BaiduP2pSpec.isP2p(task.url)) {
+                            TextButton(onClick = {
+                                showMenu = false
+                                copyToClipboard(context, task.url)
+                                SnackbarController.show(AppStrings.get(R.string.dl_url_copied))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.dl_copy_url))
+                            }
                         }
                         TextButton(onClick = {
                             showMenu = false
@@ -1241,7 +1326,11 @@ internal fun formatRemain(millis: Long): String {
     }
 }
 
-private fun openSavedFile(context: android.content.Context, savePath: String) {
+private fun openSavedFile(
+    context: android.content.Context,
+    savePath: String,
+    fileName: String = ""
+) {
     if (savePath.isBlank()) return
     val uri = if (savePath.startsWith("content://")) {
         Uri.parse(savePath)
@@ -1249,10 +1338,19 @@ private fun openSavedFile(context: android.content.Context, savePath: String) {
         // Android 7.0+ 禁止暴露 file:// URI，必须经 FileProvider 转 content://
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(savePath))
     }
+    // ★ 必须按真实 MIME 打开：以前固定 "*/*" + 选择器，图库收到 "*/*" 的 content:// 会自己立即关闭，
+    //   表现就是「相册一闪又退回下载页」。给精确类型后可直接由相册/播放器接管。
+    val guessed = com.yunx.app.data.download.DownloadSaver.mimeOf(
+        fileName.ifBlank { uri.lastPathSegment.orEmpty() }
+    )
+    val mime = guessed.takeIf { it != "application/octet-stream" } ?: "*/*"
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "*/*")
+        setDataAndType(uri, mime)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    // 先直连（相册/播放器等默认处理者），没有可用处理者再退回选择器
+    val direct = runCatching { context.startActivity(intent); true }.getOrElse { false }
+    if (direct) return
     runCatching {
         context.startActivity(Intent.createChooser(intent, AppStrings.get(R.string.dl_chooser_open_file)))
     }.onFailure {

@@ -60,4 +60,25 @@
     <string name="ed_hls_total_too_large">HLS の合計ダウンロード量が上限を超えています</string>
     <string name="ed_hls_too_many_segments">HLS セグメント数が上限を超えています</string>
     <string name="ed_path_out_of_bounds">ダウンロード先ディレクトリの範囲外です</string>
+
+    <!-- 百度 P2P 下载错误（PR#240 评审修复） -->
+    <string name="ed_baidu_p2p_need_login">Baidu P2P にログイン Cookie がありません。再ログインしてください</string>
+    <string name="ed_baidu_p2p_seed_failed">Baidu P2P の Seed クエリに失敗しました（%1$s）</string>
+    <string name="ed_baidu_p2p_no_peers">Baidu P2P から利用可能なピアが返されなかったため、CDN にフォールバックしました</string>
+    <string name="ed_baidu_p2p_upload_off_failed">Baidu P2P のアップロード機能を無効化できませんでした（%1$s）</string>
+    <string name="ed_baidu_p2p_peer_private">Baidu P2P のピアアドレスがパブリック IPv4 ではないため拒否しました（%1$s）</string>
+    <string name="ed_baidu_p2p_node_and_cdn">P2P ピアと CDN 補完の両方が失敗しました：%1$s</string>
+    <string name="ed_baidu_p2p_no_cdn_source">利用可能な CDN 補完元がありません：%1$s</string>
+    <string name="ed_baidu_p2p_bytes_mismatch">POP の応答バイト数が要求と一致しません（期待 %1$d、実際 %2$d）</string>
+    <string name="ed_baidu_p2p_crc_failed">POP チャンクの CRC 検証に失敗しました（offset=%1$d）</string>
+    <string name="ed_baidu_p2p_key_missing">POP Keyversion=%1$d はキー一覧に存在しません</string>
+    <string name="ed_baidu_p2p_crypto_unsupported">サポートされていない P2P 暗号化パラメータ（%1$s）</string>
+    <string name="ed_baidu_p2p_chunk_size">P2P チャンク %1$d/%2$d のサイズが一致しません（期待 %3$d、実際 %4$d）</string>
+    <string name="ed_baidu_p2p_content_range">Content-Range が一致しません（期待 %1$d-%2$d、実際 %3$d-%4$d）</string>
+    <string name="ed_baidu_p2p_size_mismatch">Baidu P2P のファイルサイズが一致しません（%1$d/%2$d）</string>
+    <string name="ed_baidu_p2p_pop_http">POP ピアの応答が異常です（HTTP %1$d）</string>
+    <string name="ed_baidu_p2p_cdn_failed">CDN 補完に失敗しました（HTTP %1$d）</string>
+    <string name="ed_baidu_p2p_connect_failed">Baidu P2P ピアへの接続に失敗しました（%1$s）</string>
+    <string name="ed_baidu_p2p_response_incomplete">Baidu P2P の応答データが不完全です</string>
+    <string name="ed_baidu_p2p_cdn_md5">CDN チャンクの MD5 検証に失敗しました（offset=%1$d）</string>
 </resources>
