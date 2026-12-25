@@ -1,0 +1,85 @@
+name: 功能建议
+description: 提出新功能、改进现有体验或请求新增平台支持
+title: "[建议] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请描述实际使用场景，而不只提出平台名称或笼统需求。一个清晰的场景能帮助维护者评估实现价值和风险。
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 建议类型
+      options:
+        - 新功能
+        - 功能改进
+        - 新平台支持
+        - 界面与交互优化
+        - 文档改进
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 在什么情况下遇到问题？希望功能如何帮助你？
+      placeholder: 我经常需要...，目前只能...，这会导致...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 清晰描述期望行为、入口位置和可能的交互流程。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有替代方案
+      description: 你目前如何完成这件事？官方客户端、其他软件或手动操作各有哪些不足？
+
+  - type: input
+    id: platform
+    attributes:
+      label: 涉及平台或模块
+      description: 可填写平台、协议或功能模块；与平台无关可填写“通用”。
+      placeholder: 例如：夸克网盘 / 下载管理 / 通用
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 需求优先级
+      options:
+        - 愿望型，不影响当前使用
+        - 有一定影响，希望尽快支持
+        - 严重影响核心使用
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 可选；列出功能完成后应满足的具体行为，便于实现和测试。
+      placeholder: |
+        1. 在解析页粘贴链接后自动识别平台
+        2. 无需手动选择即可完成操作
+        3. 异常时显示可理解的错误提示
+
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: 测试支持
+      options:
+        - label: 功能完成后我愿意参与测试并反馈日志或截图。
+        - label: 我能提供可测试的公开分享链接或测试账号（不会公开账号凭据）。
