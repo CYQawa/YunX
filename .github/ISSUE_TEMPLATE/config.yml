@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 常见问题与使用说明
+    url: https://github.com/CYQawa/YunX#常见问题
+    about: 提交前可先查看 README 中的常见问题和使用说明。
+  - name: YunX-PC 问题反馈
+    url: https://github.com/tidain/YunX-Desktop/issues
+    about: PC 端功能与问题请反馈到独立维护的 YunX-Desktop 仓库。
