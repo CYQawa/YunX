@@ -8,11 +8,11 @@
     <string name="dl_delete_all_title">すべてのタスクを削除</string>
     <string name="dl_delete_all_message">すべてのダウンロードタスクを削除しますか？タスク記録は消去され、元に戻せません。</string>
     <string name="dl_delete_local_file">ローカルファイルも削除</string>
-    <string name="dl_delete_all_local_hint">チェックすると、Download フォルダに保存済みのすべてのファイルも削除され、元に戻せません。</string>
+    <string name="dl_delete_all_local_hint">チェックすると、端末に保存済みのすべてのファイルも削除され、元に戻せません。</string>
     <string name="dl_delete_all_confirm">すべて削除</string>
     <string name="dl_delete_task_title">ダウンロードタスクを削除</string>
     <string name="dl_delete_task_message">「%1$s」を削除しますか？</string>
-    <string name="dl_delete_local_hint">チェックすると、Download フォルダに保存済みのファイルも削除され、元に戻せません。</string>
+    <string name="dl_delete_local_hint">チェックすると、端末に保存済みのファイルも削除され、元に戻せません。</string>
     <string name="dl_delete_no_local_file">このタスクには完了済みのローカルファイルがありません。</string>
     <string name="dl_delete_unfinished_hint">このタスクは未完了です。削除するとダウンロード済みの一時ファイルも消去され、元に戻せません。</string>
     <string name="dl_delete">削除</string>

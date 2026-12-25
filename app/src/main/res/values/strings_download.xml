@@ -8,11 +8,11 @@
     <string name="dl_delete_all_title">删除全部任务</string>
     <string name="dl_delete_all_message">确定删除所有下载任务吗？删除后任务记录将被清除，且不可恢复。</string>
     <string name="dl_delete_local_file">同时删除本地文件</string>
-    <string name="dl_delete_all_local_hint">勾选后将一并删除所有已下载到 Download 目录的文件，且不可恢复。</string>
+    <string name="dl_delete_all_local_hint">勾选后将一并删除所有已下载到本机的文件，且不可恢复。</string>
     <string name="dl_delete_all_confirm">全部删除</string>
     <string name="dl_delete_task_title">删除下载任务</string>
     <string name="dl_delete_task_message">确定删除「%1$s」吗？</string>
-    <string name="dl_delete_local_hint">勾选后将一并删除已下载到 Download 目录的文件，且不可恢复。</string>
+    <string name="dl_delete_local_hint">勾选后将一并删除已下载到本机的文件，且不可恢复。</string>
     <string name="dl_delete_no_local_file">该任务没有已完成的本地文件。</string>
     <string name="dl_delete_unfinished_hint">该任务尚未完成，删除后将同时清除已下载的临时文件，且不可恢复。</string>
     <string name="dl_delete">删除</string>
