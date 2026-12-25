@@ -8,11 +8,11 @@
     <string name="dl_delete_all_title">Delete all tasks</string>
     <string name="dl_delete_all_message">Delete all download tasks? This clears the task records and cannot be undone.</string>
     <string name="dl_delete_local_file">Also delete local files</string>
-    <string name="dl_delete_all_local_hint">If checked, all files already downloaded to the Download folder will also be deleted and cannot be recovered.</string>
+    <string name="dl_delete_all_local_hint">If checked, all files already downloaded to this device will also be deleted and cannot be recovered.</string>
     <string name="dl_delete_all_confirm">Delete all</string>
     <string name="dl_delete_task_title">Delete download task</string>
     <string name="dl_delete_task_message">Delete &quot;%1$s&quot;?</string>
-    <string name="dl_delete_local_hint">If checked, the file already downloaded to the Download folder will also be deleted and cannot be recovered.</string>
+    <string name="dl_delete_local_hint">If checked, the file already downloaded to this device will also be deleted and cannot be recovered.</string>
     <string name="dl_delete_no_local_file">This task has no completed local file.</string>
     <string name="dl_delete_unfinished_hint">This task is not finished. Deleting it will also remove the downloaded temporary files, and this cannot be undone.</string>
     <string name="dl_delete">Delete</string>

@@ -8,11 +8,11 @@
     <string name="dl_delete_all_title">Supprimer toutes les tâches</string>
     <string name="dl_delete_all_message">Supprimer toutes les tâches de téléchargement ? Les enregistrements des tâches seront effacés et ne pourront pas être récupérés.</string>
     <string name="dl_delete_local_file">Supprimer aussi les fichiers locaux</string>
-    <string name="dl_delete_all_local_hint">Si coché, tous les fichiers déjà téléchargés dans le dossier Download seront aussi supprimés, sans possibilité de récupération.</string>
+    <string name="dl_delete_all_local_hint">Si coché, tous les fichiers déjà téléchargés sur cet appareil seront aussi supprimés, sans possibilité de récupération.</string>
     <string name="dl_delete_all_confirm">Tout supprimer</string>
     <string name="dl_delete_task_title">Supprimer la tâche de téléchargement</string>
     <string name="dl_delete_task_message">Supprimer « %1$s » ?</string>
-    <string name="dl_delete_local_hint">Si coché, le fichier déjà téléchargé dans le dossier Download sera aussi supprimé, sans possibilité de récupération.</string>
+    <string name="dl_delete_local_hint">Si coché, le fichier déjà téléchargé sur cet appareil sera aussi supprimé, sans possibilité de récupération.</string>
     <string name="dl_delete_no_local_file">Cette tâche n\'a pas de fichier local terminé.</string>
     <string name="dl_delete_unfinished_hint">Cette tâche n\'est pas terminée. La supprimer effacera aussi les fichiers temporaires déjà téléchargés, sans possibilité de récupération.</string>
     <string name="dl_delete">Supprimer</string>
