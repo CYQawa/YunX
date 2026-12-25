@@ -97,4 +97,6 @@
     <!-- WeChat -->
     <string name="er_wechat_sph_unsupported">En raison des restrictions de WeChat, les vidéos ne peuvent pas être récupérées via un lien de partage</string>
     <string name="er_wechat_no_media">Aucune image ou vidéo téléchargeable dans cet article</string>
+    <string name="er_wechat_direct_image_title">Lien image WeChat</string>
+    <string name="er_wechat_direct_video_title">Lien vidéo WeChat</string>
 </resources>

@@ -37,7 +37,7 @@ class VideoLinkParserWechatTest {
         val link = VideoLinkParser.parse("https://mp.weixin.qq.com/s/RVRo0sOLJMMc56NB4_c-gQ")
         assertEquals(VideoPlatform.WECHAT_MP, link?.platform)
         assertEquals("article", link?.kind)
-        assertEquals("AbCdEf123456", link?.id)
+        assertEquals("RVRo0sOLJMMc56NB4_c-gQ", link?.id)
     }
 
     @Test

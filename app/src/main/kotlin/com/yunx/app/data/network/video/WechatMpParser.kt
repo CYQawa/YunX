@@ -171,7 +171,11 @@ object WechatMpParser : VideoParser {
 
         return VideoParseResult(
             platform = platform,
-            title = if (isImage) "微信图片直链" else "微信视频直链",
+            title = if (isImage) {
+                AppStrings.get(R.string.er_wechat_direct_image_title)
+            } else {
+                AppStrings.get(R.string.er_wechat_direct_video_title)
+            },
             url = url,
             medias = listOf(media)
         )

@@ -98,4 +98,6 @@
     <!-- 微信 -->
     <string name="er_wechat_sph_unsupported">由于微信限制，无法使用视频分享链接获取内容</string>
     <string name="er_wechat_no_media">该文章没有可下载的图片或视频</string>
+    <string name="er_wechat_direct_image_title">微信图片直链</string>
+    <string name="er_wechat_direct_video_title">微信视频直链</string>
 </resources>
