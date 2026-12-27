@@ -779,6 +779,12 @@ class DownloadManager(
          * 注意：必须是最后一个参数（调用点有大量尾随 lambda 用法，放它之后会编译失败）。 */
         onComplete: suspend () -> Unit = {}
     ): Long {
+        // 移动数据确认（Wi‑Fi / 以太网直接放行）：用户点了「取消」就放弃这次入队。
+        // 抛 CancellationException 而非普通异常：各 ViewModel 已经区分「协程取消」和「添加失败」，
+        // 取消不会被误报成错误提示，也不会让任务落库。
+        if (!MobileDataGuard.confirmIfNeeded(context)) {
+            throw CancellationException("mobile data download declined by user")
+        }
         // 磁力链接只能交给 Gopeed 引擎（见 magnetBlockReason）；平台标识同时落库，便于事后区分
         val isMagnet = MagnetLink.isMagnet(url)
         val taskPlatform = if (isMagnet) DownloadPlatform.MAGNET else platform

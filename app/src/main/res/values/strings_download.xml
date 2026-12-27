@@ -209,4 +209,8 @@
 
     <!-- 控制中心快捷磁贴 -->
     <string name="dl_tile_label">云析下载</string>
+
+    <string name="dl_mobile_data_title">当前正在使用移动数据</string>
+    <string name="dl_mobile_data_message">继续下载会消耗移动数据流量，是否继续？</string>
+    <string name="dl_mobile_data_continue">继续下载</string>
 </resources>
