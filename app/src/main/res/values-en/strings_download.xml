@@ -78,7 +78,7 @@
     <string name="dl_state_running">Running</string>
     <string name="dl_engine_kernel_size">Kernel: %1$s</string>
     <string name="dl_engine_kernel_size_version">Kernel: %1$s　·　Core version %2$s</string>
-    <string name="dl_engine_kernel_missing">Kernel: not imported (requires libgopeed-&lt;abi&gt;.aar)</string>
+    <string name="dl_engine_kernel_missing">Kernel: not imported (requires %1$s)</string>
     <string name="dl_engine_download_dir">Download folder: %1$s</string>
     <string name="dl_engine_storage_no_all_files">Storage permission: \"All files access\" not granted, so downloads can only go to the app\'s private folder (invisible to file managers on Android 11+)</string>
     <string name="dl_engine_storage_no_perm">Storage permission: not granted yet, so downloads can only go to the app\'s private folder</string>

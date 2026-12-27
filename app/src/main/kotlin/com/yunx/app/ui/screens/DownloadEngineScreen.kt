@@ -457,7 +457,13 @@ fun DownloadEngineScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                         stringResource(R.string.dl_engine_kernel_size, formatSize(soBytes))
                                     }
                                 } else {
-                                    stringResource(R.string.dl_engine_kernel_missing)
+                                    // 直接告诉用户「这台机器需要哪一个 ABI 的包」：
+                                    // 云端取不到（连不上 api.github.com）时，用户要自己去 Release / 网盘挑文件，
+                                    // 只写 <abi> 占位符的话很容易下错架构。
+                                    stringResource(
+                                        R.string.dl_engine_kernel_missing,
+                                        GopeedEngine.kernelAssetName()
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

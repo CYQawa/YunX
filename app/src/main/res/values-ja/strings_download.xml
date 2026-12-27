@@ -78,7 +78,7 @@
     <string name="dl_state_running">実行中</string>
     <string name="dl_engine_kernel_size">カーネル：%1$s</string>
     <string name="dl_engine_kernel_size_version">カーネル：%1$s　·　コアバージョン %2$s</string>
-    <string name="dl_engine_kernel_missing">カーネル：未インポート（libgopeed-&lt;abi&gt;.aar が必要）</string>
+    <string name="dl_engine_kernel_missing">カーネル：未インポート（%1$s が必要）</string>
     <string name="dl_engine_download_dir">ダウンロード先：%1$s</string>
     <string name="dl_engine_storage_no_all_files">ストレージ権限：「すべてのファイルへのアクセス」が未許可のため、現在はアプリのプライベートフォルダにしか保存できません（Android 11+ のファイルマネージャーからも見えません）</string>
     <string name="dl_engine_storage_no_perm">ストレージ権限：まだ許可されていないため、現在はアプリのプライベートフォルダにしか保存できません</string>
