@@ -121,6 +121,7 @@ import com.yunx.app.data.repository.Pan123AccountRepository
 import com.yunx.app.data.repository.QuarkAccountRepository
 import com.yunx.app.data.repository.UCAccountRepository
 import com.yunx.app.data.repository.XunleiAccountRepository
+import com.yunx.app.ui.MobileDataDialogHost
 import com.yunx.app.ui.screens.BaiduSaveContent
 import com.yunx.app.ui.screens.C139SaveContent
 import com.yunx.app.ui.screens.GuangYaSaveContent
@@ -213,6 +214,9 @@ class FloatResolveActivity : ComponentActivity() {
                     focusTrigger = focusTrigger.value,
                     onClose = { finish() }
                 )
+
+                // 移动数据下载确认框：悬浮窗自己的组合也要挂宿主，否则在悬浮窗里下载不会弹确认
+                MobileDataDialogHost()
             }
         }
     }
