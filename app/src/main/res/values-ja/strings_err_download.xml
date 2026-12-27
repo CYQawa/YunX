@@ -81,4 +81,18 @@
     <string name="ed_baidu_p2p_connect_failed">Baidu P2P ピアへの接続に失敗しました（%1$s）</string>
     <string name="ed_baidu_p2p_response_incomplete">Baidu P2P の応答データが不完全です</string>
     <string name="ed_baidu_p2p_cdn_md5">CDN チャンクの MD5 検証に失敗しました（offset=%1$d）</string>
+
+    <string name="ed_hls_drm_protected">このコンテンツは DRM で保護されているためダウンロードできません</string>
+    <string name="ed_hls_key_method_unsupported">未対応の HLS 暗号化方式（%1$s）</string>
+    <string name="ed_hls_key_missing_uri">HLS キーの URI がありません</string>
+    <string name="ed_hls_key_uri_invalid">HLS キーの URI がサポートされた HTTPS URL ではありません</string>
+    <string name="ed_hls_key_http_failed">HLS キーの要求に失敗しました（HTTP %1$d）</string>
+    <string name="ed_hls_key_fetch_failed">HLS キーの取得に失敗しました</string>
+    <string name="ed_hls_key_too_large">HLS キーの応答がサイズ制限を超えています</string>
+    <string name="ed_hls_key_length_invalid">HLS キーの長さが無効です（%1$d バイト）</string>
+    <string name="ed_hls_iv_invalid">HLS 暗号化 IV が無効です</string>
+    <string name="ed_hls_encrypted_map_needs_iv">暗号化された fMP4 の初期化セグメントに明示的な IV がありません</string>
+    <string name="ed_hls_decrypt_failed">HLS の復号に失敗しました（キーまたは IV が誤り、またはデータが破損しています）</string>
+    <string name="ed_hls_range_ignored">サーバーが HLS セグメントの Range リクエストを無視しました（HTTP 200）。書き込みを拒否しました</string>
+    <string name="ed_hls_range_mismatch">HLS セグメントの応答のバイト範囲がリクエストと一致しません</string>
 </resources>

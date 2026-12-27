@@ -132,6 +132,9 @@
     <string name="vm_about_features">機能</string>
     <string name="vm_about_tech_stack">技術スタック</string>
     <string name="vm_about_disclaimer_title">免責事項</string>
+    <string name="vm_about_acknowledgements_title">オープンソースへの感謝</string>
+    <string name="vm_about_acknowledgements_body">HLS（m3u8）のセグメント並列ダウンロード、暗号化セグメントの復号、セグメント単位のレジュームの設計は、オープンソースプロジェクト M3U8Quicker を参考にしています。感謝いたします。</string>
+    <string name="vm_about_acknowledgements_project">M3U8Quicker · github.com/Liubsyy/M3U8Quicker</string>
     <string name="vm_about_disclaimer_body">本アプリは個人の学習および技術交流のみを目的としています。商業目的での使用は禁止です。ダウンロードしたコンテンツの著作権は原著作者に帰属します。ダウンロード後 24 時間以内に削除してください。本アプリの使用によって生じた結果はすべて利用者の責任となります。</string>
     <string name="vm_about_preview_onboarding_title">ウェルカム画面を再表示</string>
     <string name="vm_about_preview_onboarding_desc">初回起動時のガイドを再度表示します</string>

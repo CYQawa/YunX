@@ -133,6 +133,9 @@
     <string name="vm_about_features">Fonctionnalités</string>
     <string name="vm_about_tech_stack">Pile technique</string>
     <string name="vm_about_disclaimer_title">Avertissement</string>
+    <string name="vm_about_acknowledgements_title">Remerciements open source</string>
+    <string name="vm_about_acknowledgements_body">La conception du téléchargement HLS (m3u8) — segments en parallèle, déchiffrement des segments chiffrés et reprise au niveau des segments — s\'inspire du projet open source M3U8Quicker. Merci !</string>
+    <string name="vm_about_acknowledgements_project">M3U8Quicker · github.com/Liubsyy/M3U8Quicker</string>
     <string name="vm_about_disclaimer_body">Cette application est destinée uniquement à l\'apprentissage personnel et aux échanges techniques ; ne l\'utilisez pas à des fins commerciales. Les contenus téléchargés sont protégés par le droit d\'auteur de leurs auteurs originaux ; supprimez-les dans les 24 heures suivant le téléchargement. L\'utilisateur assume l\'entière responsabilité des conséquences de l\'utilisation de cette application.</string>
     <string name="vm_about_preview_onboarding_title">Revoir l\'écran de bienvenue</string>
     <string name="vm_about_preview_onboarding_desc">Réafficher le guide du premier lancement</string>

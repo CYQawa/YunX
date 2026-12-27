@@ -81,4 +81,18 @@
     <string name="ed_baidu_p2p_connect_failed">Impossible de se connecter au pair P2P Baidu (%1$s)</string>
     <string name="ed_baidu_p2p_response_incomplete">Les données de réponse P2P Baidu sont incomplètes</string>
     <string name="ed_baidu_p2p_cdn_md5">Échec de la vérification MD5 du fragment CDN (offset=%1$d)</string>
+
+    <string name="ed_hls_drm_protected">Ce contenu est protégé par DRM et ne peut pas être téléchargé</string>
+    <string name="ed_hls_key_method_unsupported">Méthode de chiffrement HLS non prise en charge (%1$s)</string>
+    <string name="ed_hls_key_missing_uri">URI de clé HLS manquante</string>
+    <string name="ed_hls_key_uri_invalid">L\'URI de clé HLS n\'est pas une URL HTTPS prise en charge</string>
+    <string name="ed_hls_key_http_failed">Échec de la requête de clé HLS (HTTP %1$d)</string>
+    <string name="ed_hls_key_fetch_failed">Échec de la récupération de la clé HLS</string>
+    <string name="ed_hls_key_too_large">La réponse de la clé HLS dépasse la limite de taille</string>
+    <string name="ed_hls_key_length_invalid">Longueur de clé HLS non valide (%1$d octets)</string>
+    <string name="ed_hls_iv_invalid">IV de chiffrement HLS non valide</string>
+    <string name="ed_hls_encrypted_map_needs_iv">Le segment d\'initialisation fMP4 chiffré n\'a pas d\'IV explicite</string>
+    <string name="ed_hls_decrypt_failed">Échec du déchiffrement HLS (clé ou IV incorrect, ou données corrompues)</string>
+    <string name="ed_hls_range_ignored">Le serveur a ignoré la requête Range du segment HLS (HTTP 200) ; écriture refusée</string>
+    <string name="ed_hls_range_mismatch">La plage d\'octets de la réponse du segment HLS ne correspond pas à la requête</string>
 </resources>

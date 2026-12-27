@@ -1516,6 +1516,11 @@ class DownloadManager(
                     return
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: HlsDownloadException) {
+                    // HLS 加密内容的问题（DRM、不支持的加密方式、密钥/IV 错误、解密失败）重试结果一样，
+                    // 别让用户看着进度归零再来一遍；message 已是用户可读文案，直接落成失败原因。
+                    Log.d(TAG, "runTaskWithRetry: id=$id 不重试（HLS 加密失败）：${e.message}")
+                    throw e
                 } catch (e: Exception) {
                     attempts++
                     if (isTaskActive() && attempts <= maxRetries) {
@@ -2233,12 +2238,12 @@ class DownloadManager(
         hlsFile.delete()
         val downloaded = AtomicLong(0)
         val hlsLastAt = AtomicLong(0L)
-        val ok = HlsDownloader.download(task.url, headers, hlsFile) { bytes ->
+        val ok = HlsDownloader.download(task.url, headers, hlsFile, onBytes = { bytes ->
             speedLimiter.awaitAllow(bytes)
             val new = downloaded.addAndGet(bytes)
             persistProgressIfDue(id, new, 0, force = false, lastAt = hlsLastAt)
             notifyProgress(id, task.fileName, new, 0)
-        }
+        })
         if (!isTaskActive()) return
         if (!ok) {
             hlsFile.delete()
@@ -2376,12 +2381,12 @@ class DownloadManager(
                 // HLS（AcFun）：先把分片合成一个临时文件，再从它里面抽音轨
                 val downloaded = AtomicLong(0L)
                 val hlsLastAt = AtomicLong(0L)
-                val hlsOk = HlsDownloader.download(task.url, headers, source) { bytes ->
+                val hlsOk = HlsDownloader.download(task.url, headers, source, onBytes = { bytes ->
                     speedLimiter.awaitAllow(bytes)
                     val new = downloaded.addAndGet(bytes)
                     persistProgressIfDue(id, new, 0, force = false, lastAt = hlsLastAt)
                     notifyProgress(id, task.fileName, new, 0)
-                }
+                })
                 if (!hlsOk) throw IllegalStateException(AppStrings.get(R.string.ed_hls_download_failed_audio))
             } else {
                 streamUrlToFile(task.url, headers, source, id, task.fileName, progress, lastAt, totalBytes, streamRecorder)
