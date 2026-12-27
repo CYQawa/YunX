@@ -105,7 +105,16 @@ object HeadlessWebView {
         timeoutMs: Long = 25_000L,
         pollIntervalMs: Long = 350L,
         /** 调用方提供的「文档开始前」脚本，按顺序注入（如把页面自己的取数响应存下来的钩子） */
-        extraDocumentStartJs: List<String> = emptyList()
+        extraDocumentStartJs: List<String> = emptyList(),
+        /**
+         * 预热地址：先在**同一个 WebView** 里打开它、等 [warmUpWaitMs] 再跳到 [url]。
+         *
+         * ★ 用途：抖音把「访客标识」（ttwid / msToken 等 Cookie）只发给真正打开过首页的浏览器；
+         *   没有这些 Cookie，直接打开作品页会拿到「空 SSR + 被拦的 XHR」。同一个 WebView 里先逛一次
+         *   首页，Cookie 就落在进程级的 CookieManager 里，作品页的脚本才能正常签名取数。
+         */
+        warmUpUrl: String? = null,
+        warmUpWaitMs: Long = 4_000L
     ): String? = withContext(Dispatchers.Main.immediate) {
         val activity = resumedActivity?.get()
         if (activity == null) {
@@ -161,6 +170,15 @@ object HeadlessWebView {
             }
         }
         try {
+            if (warmUpUrl != null) {
+                webView.loadUrl(warmUpUrl)
+                delay(warmUpWaitMs)
+                DiagnosticLog.event(
+                    DiagnosticLog.NETWORK,
+                    "headless_warm_up",
+                    "costMs=${System.currentTimeMillis() - started} url=${LogRedactor.url(warmUpUrl)}"
+                )
+            }
             webView.loadUrl(url)
             val deadline = started + timeoutMs
             while (System.currentTimeMillis() < deadline) {

@@ -108,7 +108,11 @@ class VideoParseRepository internal constructor(
         medias = medias.map {
             it.copy(
                 url = VideoHttp.secureUrl(it.url),
-                audioUrl = VideoHttp.secureUrl(it.audioUrl)
+                audioUrl = VideoHttp.secureUrl(it.audioUrl),
+                // 字幕地址是字幕 JSON 的直链，同样可能给 http：不一起归一化，下载字幕时会被明文策略拦掉
+                subtitles = it.subtitles.map { subtitle ->
+                    subtitle.copy(url = VideoHttp.secureUrl(subtitle.url))
+                }
             )
         }
     )

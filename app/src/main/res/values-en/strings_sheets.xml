@@ -79,6 +79,12 @@
     <string name="sh_image_index">Image %1$d</string>
     <string name="sh_download_this_image">Download this image</string>
     <string name="sh_download_all_count">Download all (%1$d items)</string>
+    <string name="sh_download_best_video">Download best quality</string>
+    <string name="sh_download_video">Download video</string>
+    <string name="sh_motion_choice_title">This is a motion photo</string>
+    <string name="sh_motion_choice_message">This image carries a short video clip. Save it as a motion photo (.jpg, long-press in your gallery to play), or convert it to an MP4 you can play anywhere?</string>
+    <string name="sh_motion_choice_photo">Download motion photo</string>
+    <string name="sh_motion_choice_video">Convert to video</string>
     <string name="sh_total_items">%1$d items</string>
     <string name="sh_expand">Show more</string>
     <string name="sh_copy_caption">Copy caption</string>
@@ -117,4 +123,10 @@
     <string name="sh_download_start_hint">After starting, you can check the progress on the \"Downloads\" page</string>
     <string name="sh_start_download">Start download</string>
     <string name="sh_close">Close</string>
+    <!-- Bilibili subtitles -->
+    <string name="sh_download_subtitle">Download subtitles</string>
+    <string name="sh_subtitle_choice_title">Choose subtitle language</string>
+    <string name="sh_subtitle_empty">This subtitle has no content</string>
+    <string name="sh_subtitle_saved">Subtitle saved: %1$s</string>
+    <string name="sh_subtitle_failed">Failed to save subtitle</string>
 </resources>

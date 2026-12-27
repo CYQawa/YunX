@@ -25,6 +25,19 @@ import com.yunx.app.util.AppStrings
 enum class VideoMediaKind { VIDEO, IMAGE, AUDIO }
 
 /**
+ * 一路可下载的字幕（目前只有 B 站提供：CC 字幕 / AI 字幕）。
+ *
+ * 字幕不是媒体直链，而是 `player/v2` 接口给的**字幕列表**里的条目：
+ * [url] 指向一份 JSON（`body: [{from,to,content}]`），下载时由上层转成 SRT 再落盘。
+ * [label] 是给用户看的语言名（如「中文（简体）」），[language] 用作文件名后缀（如 `zh-CN`）。
+ */
+data class VideoSubtitle(
+    val language: String,
+    val label: String,
+    val url: String
+)
+
+/**
  * 一条可下载的媒体。
  *
  * 与网盘的 `DownloadLink` 的区别：这里**逐个媒体自带请求头**——各平台的直链往往要求特定的
@@ -63,7 +76,14 @@ data class VideoMedia(
      * 媒体类型保持 [VideoMediaKind.IMAGE]，所以结果页的网格/多选/批量下载都不受影响；
      * 空 = 普通静图。
      */
-    val motionUrl: String = ""
+    val motionUrl: String = "",
+    /**
+     * 可下载的字幕轨迹（B 站 CC/AI 字幕）：非空时结果页的视频行多一个「字幕」入口。
+     *
+     * ★ 列表在解析期就取好了（`player/v2` 需要登录态，且每条字幕只对应该分 P 的 cid），
+     *   所以每条视频自带自己的字幕列表，多 P 视频的每一 P 互不影响。
+     */
+    val subtitles: List<VideoSubtitle> = emptyList()
 )
 
 /**

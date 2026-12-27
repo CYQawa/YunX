@@ -52,6 +52,7 @@
     <!-- Libellés de qualité -->
     <string name="em_quality_original">Original</string>
     <string name="em_quality_motion">Image animée</string>
+    <string name="em_quality_music">Musique</string>
     <string name="em_quality_dash">%1$s (pistes séparées, fusionnées après le téléchargement)</string>
     <string name="em_quality_number">Qualité %1$d</string>
 
@@ -222,4 +223,5 @@
     <string name="em_log_logcat_unavailable">(Échec de la lecture des journaux : logcat indisponible sur cet appareil)\n</string>
     <string name="em_log_no_output">(aucune sortie)\n</string>
     <string name="em_log_share_title">Partager les journaux</string>
+    <string name="em_what_bili_subtitle">Sous-titres Bilibili</string>
 </resources>

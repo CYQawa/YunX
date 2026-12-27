@@ -21,6 +21,7 @@ package com.yunx.app.data.network.video
 import com.yunx.app.R
 import com.yunx.app.data.download.DownloadPathPolicy
 import com.yunx.app.util.AppStrings
+import com.yunx.app.util.DiagnosticLog
 import org.json.JSONObject
 
 /**
@@ -47,6 +48,7 @@ object BilibiliParser : VideoParser {
     private const val VIEW_URL = "https://api.bilibili.com/x/web-interface/view"
     private const val PLAY_URL = "https://api.bilibili.com/x/player/playurl"
     private const val NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
+    private const val PLAYER_V2_URL = "https://api.bilibili.com/x/player/v2"
 
     /** 页面/接口请求头：Referer 必须是 bilibili.com，否则会被风控挡 */
     private fun apiHeaders(cookie: String): Map<String, String> = buildMap {
@@ -90,6 +92,11 @@ object BilibiliParser : VideoParser {
     }
 
     override suspend fun parse(link: DetectedVideoLink, cookie: String): VideoParseResult {
+        // 诊断：1080P 及以上需要登录态，先记下这次到底带没带 Cookie
+        DiagnosticLog.warn(
+            DiagnosticLog.NETWORK, "bili_parse",
+            "id=${link.id} cookie=${cookie.length}B sessdata=${cookie.contains("SESSDATA")}"
+        )
         val viewUrl = if (link.id.startsWith("BV", ignoreCase = true)) {
             "$VIEW_URL?bvid=${link.id}"
         } else {
@@ -177,7 +184,13 @@ object BilibiliParser : VideoParser {
                     ?: e.javaClass.simpleName
                 null
             }
-            if (media != null) medias += media else failedParts += "P" + part.page
+            if (media != null) {
+                // 字幕只在登录态下才有（匿名 player/v2 返回空列表），和 DASH 一样不必白跑一次请求
+                val subtitles = if (cookie.isNotBlank()) fetchSubtitles(bvid, part.cid, cookie) else emptyList()
+                medias += if (subtitles.isEmpty()) media else media.copy(subtitles = subtitles)
+            } else {
+                failedParts += "P" + part.page
+            }
         }
 
         if (medias.isEmpty()) {
@@ -240,6 +253,40 @@ object BilibiliParser : VideoParser {
         )
     }
 
+    /**
+     * 取某个分 P 的可下载字幕列表（B 站 `player/v2` 接口）。
+     *
+     * ★ 必须携带登录态 Cookie：B 站的 CC 字幕与 AI 字幕都只对登录用户下发，匿名请求返回空数组。
+     *   这里任何失败（超时、风控、字段缺失）都**静默降级为空列表**——字幕只是附加资源，
+     *   不能因为字幕接口挂了就把整个视频解析判死。
+     * ★ `subtitle_url` 常是协议相对地址（`//i0.hdslb.com/...`），用 [httpsUrl] 补全。
+     */
+    private suspend fun fetchSubtitles(bvid: String, cid: Long, cookie: String): List<VideoSubtitle> {
+        val json = runCatching {
+            VideoHttp.getJson(
+                "$PLAYER_V2_URL?bvid=$bvid&cid=$cid",
+                apiHeaders(cookie),
+                AppStrings.get(R.string.em_what_bili_subtitle)
+            )
+        }.getOrNull() ?: return emptyList()
+        val list = json.optJSONObject("data")
+            ?.optJSONObject("subtitle")
+            ?.optJSONArray("subtitles")
+            ?: return emptyList()
+        return (0 until list.length()).mapNotNull { i ->
+            val item = list.optJSONObject(i) ?: return@mapNotNull null
+            val url = httpsUrl(item.optString("subtitle_url"))
+            if (url.isBlank()) return@mapNotNull null
+            val language = item.optString("lan").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val label = item.optString("lan_doc").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            VideoSubtitle(
+                language = language,
+                label = label.ifBlank { language },
+                url = url
+            )
+        }
+    }
+
     /** 组装解析结果（DASH 与单文件两条路径共用，避免字段各写一遍） */
     private fun buildResult(data: JSONObject, bvid: String, medias: List<VideoMedia>): VideoParseResult =
         VideoParseResult(
@@ -275,23 +322,74 @@ object BilibiliParser : VideoParser {
                 apiHeaders(cookie),
                 AppStrings.get(R.string.em_what_bili_dash)
             )
-        }.getOrNull() ?: return null
-        val dash = json.optJSONObject("data")?.optJSONObject("dash") ?: return null
+        }.getOrNull() ?: run {
+            // 诊断：DASH 请求本身失败（超时/风控）时用户只会看到 720P，日志里要能看出是这一步没成
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK,
+                "bili_dash_unavailable",
+                "DASH 请求失败，退回单文件：bvid=$bvid cid=$cid"
+            )
+            return null
+        }
+        val dash = json.optJSONObject("data")?.optJSONObject("dash") ?: run {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK,
+                "bili_dash_unavailable",
+                "DASH 响应没有 dash 字段：code=${json.optInt("code")} message=${json.optString("message")}"
+            )
+            return null
+        }
         val videos = dash.optJSONArray("video") ?: return null
         val audios = dash.optJSONArray("audio") ?: return null
 
         // 数组通常已按清晰度降序，但显式比较更稳（不同端返回顺序不一致过）
-        val bestVideo = (0 until videos.length())
-            .mapNotNull { videos.optJSONObject(it) }
-            .maxByOrNull { it.optInt("id") } ?: return null
-        val bestAudio = (0 until audios.length())
-            .mapNotNull { audios.optJSONObject(it) }
-            .maxByOrNull { it.optInt("id") } ?: return null
+        val videoTracks = (0 until videos.length()).mapNotNull { videos.optJSONObject(it)?.toDashTrack() }
+        val audioTracks = (0 until audios.length()).mapNotNull { audios.optJSONObject(it)?.toDashTrack() }
 
-        // 直链字段名有两种（baseUrl / base_url），且可能被下发成 JSON null（optString 会得到 "null"）
-        val videoUrl = bestVideo.dashUrl() ?: return null
-        val audioUrl = bestAudio.dashUrl() ?: return null
-        return DashStream(videoUrl = videoUrl, audioUrl = audioUrl, quality = bestVideo.optInt("id"))
+        // ★ 杜比视界的视频轨封不进 MP4（mime `video/dolby-vision`，写轨阶段 `csd0 too small`），
+        //   杜比全景声 / FLAC 音轨同样不行。解析层直接跳过，宁可降一档，也别下完再失败。
+        val bestVideo = BilibiliDashRules.pickVideo(videoTracks)
+        if (bestVideo == null) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK,
+                "bili_dash_dolby_only",
+                "DASH 只有杜比视界视频轨（id=${videoTracks.joinToString(",") { it.id.toString() }}），" +
+                    "系统封装器封不进 MP4，退回单文件路径"
+            )
+            return null
+        }
+        val bestAudio = BilibiliDashRules.pickAudio(audioTracks) ?: return null
+        // 诊断：登录态下最高档不足 1080P（id 80）时把全部轨道打出来 —— 「原版能 1080P、这里只有 720P」
+        // 到底是账号权限、还是接口没给，看这一行就知道
+        if (bestVideo.id < 80) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK,
+                "bili_dash_low",
+                "最高只拿到 id=${bestVideo.id}，全部视频轨=" +
+                    videoTracks.joinToString("|") { "${it.id}:${it.codecs.ifBlank { "?" }}" } +
+                    "，音频轨=" + audioTracks.joinToString("|") { "${it.id}:${it.codecs.ifBlank { "?" }}" }
+            )
+        }
+        DiagnosticLog.warn(
+            DiagnosticLog.NETWORK,
+            "bili_dash_pick",
+            "video id=${bestVideo.id} codecs=${bestVideo.codecs.ifBlank { "unknown" }} " +
+                "audio id=${bestAudio.id} codecs=${bestAudio.codecs.ifBlank { "unknown" }} " +
+                "（可选 ${videoTracks.size} 路视频 / ${audioTracks.size} 路音频）"
+        )
+
+        val videoUrl = bestVideo.url.takeIf { it.isNotBlank() } ?: return null
+        val audioUrl = bestAudio.url.takeIf { it.isNotBlank() } ?: return null
+        return DashStream(videoUrl = videoUrl, audioUrl = audioUrl, quality = bestVideo.id)
+    }
+
+    /** DASH 单路流 → 挑选规则用的纯数据（地址已在 [dashUrl] 里取过 https） */
+    private fun JSONObject.toDashTrack(): DashTrack? {
+        val url = dashUrl() ?: return null
+        val codecs = optString("codecs").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        val mime = (optString("mimeType").takeIf { it.isNotBlank() && it != "null" }
+            ?: optString("mime_type").takeIf { it.isNotBlank() && it != "null" }).orEmpty()
+        return DashTrack(id = optInt("id"), codecs = codecs, mime = mime, url = url)
     }
 
     private fun JSONObject.dashUrl(): String? =
