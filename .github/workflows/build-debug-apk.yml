@@ -1,0 +1,83 @@
+# CI 打包：手动触发（或打 tag）产出一个**可直接安装的 debug APK**。
+#
+# 为什么另起一份而不复用 build-apk.yml：那份是作者的 nightly，强依赖 4 个发布签名 Secrets
+# （KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD），fork 里没有这些值，
+# 而且用别人的证书签名没有意义。这里用仓库自带的 debug.keystore 签名（口令写在 build.gradle.kts
+# 的 debug 配置里），零 Secrets 即可跑通，装完能直接验证源码改动。
+name: Build Debug APK
+
+on:
+  # 手动触发：Actions 页面点 Run workflow，或 gh workflow run build-debug-apk.yml
+  workflow_dispatch:
+  # 打 tag 时自动跑一次，并把包挂到同名 Release（方便直接下载）
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build debug APK
+        # 项目 settings.gradle.kts 默认走阿里云镜像，CI 上不可达，必须显式关掉。
+        env:
+          YUNX_USE_MIRROR: 'false'
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect artifact
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::未找到 $APK"
+            exit 1
+          fi
+          NAME="YunX-debug-${GITHUB_SHA:0:7}.apk"
+          cp "$APK" "$NAME"
+          sha256sum "$NAME" | tee SHA256.txt
+          echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YunX-debug-${{ github.sha }}
+          path: |
+            YunX-debug-*.apk
+            SHA256.txt
+          if-no-files-found: error
+
+      # 打 tag 触发时把包挂到 Release，省得再去 Actions 页面翻 Artifacts
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF#refs/tags/}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "$TAG" --notes "CI 自动打包（debug 签名，可直接覆盖安装同签名旧包）"
+          gh release upload "$TAG" "$APK_NAME" SHA256.txt --clobber

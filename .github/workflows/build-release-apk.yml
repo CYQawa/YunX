@@ -1,0 +1,84 @@
+name: Build Release APK
+
+# 出「可直接安装的 release 包」：R8 混淆 + 资源压缩后的正式变体。
+#
+# 签名：仓库里本来就带着 debug.keystore（作者当初为了让大家直接装 debug 包提交的），
+# 这里把它当 release 证书用 —— 覆盖安装历史 debug 包也不会冲突（applicationId 相同、
+# 证书相同）。真正的上架签名请改用 Secrets（KEYSTORE_BASE64 / KEYSTORE_PASSWORD /
+# KEY_ALIAS / KEY_PASSWORD），见 build-apk.yml。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+# GitHub 的 runner 访问阿里云镜像经常 502（settings.gradle.kts 里就有这条注释），走官方源更稳
+env:
+  YUNX_USE_MIRROR: "false"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      # 用仓库自带的 debug.keystore 给 release 变体签名（build.gradle.kts 只在四个环境变量齐备时才注册）
+      - name: Configure release signing
+        run: |
+          echo "YUNX_KEYSTORE_FILE=${GITHUB_WORKSPACE}/debug.keystore" >> "$GITHUB_ENV"
+          echo "YUNX_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+          echo "YUNX_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+          echo "YUNX_KEY_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name artifact and hash it
+        run: |
+          mkdir -p out
+          SRC="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          echo "built: $SRC"
+          SHORT="${GITHUB_SHA::7}"
+          APK="out/YunX-${SHORT}-release.apk"
+          cp "$SRC" "$APK"
+          ( cd out && sha256sum "$(basename "$APK")" > SHA256.txt )
+          ls -l out
+          cat out/SHA256.txt
+
+      - name: Sanity check signature
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          "$BT/apksigner" verify --print-certs out/*.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YunX-release-${{ github.sha }}
+          path: out/
+
+      - name: Publish to release (tag only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "云析 ${TAG#v}" --notes "自动构建产物"
+          gh release upload "$TAG" out/*.apk out/SHA256.txt --repo "$GITHUB_REPOSITORY" --clobber
