@@ -650,7 +650,7 @@ class LanzouApi(
             val (finalUrl, size) = probeAndVerify(jump, origin)
             DownloadLink(
                 fid = file.fid,
-                filename = file.fname.ifBlank { ajaxJson.optString("inf") },
+                filename = resolveDownloadFilename(file.fname, ajaxJson.optString("inf")),
                 downloadUrl = finalUrl,
                 size = size
             )
@@ -1044,13 +1044,47 @@ class LanzouApi(
         )
     }
 
-    private fun extractTitle(html: String): String {
+    /**
+     * 页面给的泛型占位名，不是真实文件名。
+     *
+     * ★ 新版蓝奏分享页的 `<title>` 经常只是「文件」两个字（issue #343 后续反馈：
+     *   下载下来的文件就叫「文件」、没有后缀，手动补后缀才能打开）。这种标题必须
+     *   当作「没取到名字」继续往下找，不能因为非空就直接当文件名用。
+     * ★ 只做精确匹配：真实文件完全可以叫「文件.pdf」，那是带后缀的真名，不能误杀。
+     */
+    internal fun isGenericLanzouName(name: String): Boolean {
+        val normalized = name.trim().trimEnd('-', '_', '|', '·', ' ').trim()
+        return normalized in setOf("文件", "分享文件", "文件分享", "蓝奏云", "蓝奏分享", "file", "File")
+    }
+
+    /**
+     * 下载文件名取舍：`fname` 是真名就用它，泛型名/空名才退到下载接口返回的 `inf`。
+     *
+     * ★ 旧写法 `fname.ifBlank { inf }` 只在 fname 为空时才看 inf；fname 是泛型标题
+     *   「文件」时非空，inf 里的真实文件名永远轮不到，下载文件就没有后缀。
+     * ★ 文件夹成员的 fname 来自列表接口的 `name_all` 真名（见 listShareFolder），
+     *   这种情况下必须保留 fname，不能被 inf 覆盖，所以这里只在 fname 无效时才换。
+     * ★ 两边都无效时保留原样兜底（宁可叫「文件」也不要空文件名）。
+     */
+    internal fun resolveDownloadFilename(fname: String, inf: String): String = when {
+        fname.isNotBlank() && !isGenericLanzouName(fname) -> fname
+        inf.isNotBlank() && !isGenericLanzouName(inf) -> inf
+        else -> fname.ifBlank { inf }
+    }
+
+    internal fun extractTitle(html: String): String {
         Regex("""<title>([^<]*)</title>""").find(html)?.groupValues?.get(1)?.let { t ->
             val clean = t.replace(" - 蓝奏云", "").replace("蓝奏云", "").trim()
-            if (clean.isNotBlank() && !clean.contains("密码")) return clean
+            if (clean.isNotBlank() && !clean.contains("密码") && !isGenericLanzouName(clean)) return clean
         }
-        Regex("""class=["']n["']>([^<]+)<""").find(html)?.groupValues?.get(1)?.let { return it.trim() }
-        Regex("""var\s+filename\s*=\s*['"]([^'"]+)['"]""").find(html)?.groupValues?.get(1)?.let { return it }
+        Regex("""class=["']n["']>([^<]+)<""").find(html)?.groupValues?.get(1)?.let { n ->
+            val clean = n.trim()
+            if (clean.isNotBlank() && !isGenericLanzouName(clean)) return clean
+        }
+        // var filename 同样可能先声明空占位再赋真值，走 jsVar 取最后一个非空赋值
+        jsVar(html, "filename")?.let { name ->
+            if (!isGenericLanzouName(name)) return name
+        }
         return ""
     }
 
