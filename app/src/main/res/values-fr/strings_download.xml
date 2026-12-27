@@ -78,7 +78,7 @@
     <string name="dl_state_running">En cours d\'exécution</string>
     <string name="dl_engine_kernel_size">Noyau : %1$s</string>
     <string name="dl_engine_kernel_size_version">Noyau : %1$s　·　Version du noyau %2$s</string>
-    <string name="dl_engine_kernel_missing">Noyau : non importé (nécessite libgopeed-&lt;abi&gt;.aar)</string>
+    <string name="dl_engine_kernel_missing">Noyau : non importé (nécessite %1$s)</string>
     <string name="dl_engine_download_dir">Dossier de téléchargement : %1$s</string>
     <string name="dl_engine_storage_no_all_files">Autorisation de stockage : « Accès à tous les fichiers » non accordé, les téléchargements ne peuvent aller que dans le dossier privé de l\'application (invisible pour les gestionnaires de fichiers sur Android 11+)</string>
     <string name="dl_engine_storage_no_perm">Autorisation de stockage : pas encore accordée, les téléchargements ne peuvent aller que dans le dossier privé de l\'application</string>

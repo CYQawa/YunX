@@ -78,7 +78,7 @@
     <string name="dl_state_running">运行中</string>
     <string name="dl_engine_kernel_size">内核：%1$s</string>
     <string name="dl_engine_kernel_size_version">内核：%1$s　·　核心版本 %2$s</string>
-    <string name="dl_engine_kernel_missing">内核：未导入（需要 libgopeed-&lt;abi&gt;.aar）</string>
+    <string name="dl_engine_kernel_missing">内核：未导入（需要 %1$s）</string>
     <string name="dl_engine_download_dir">下载目录：%1$s</string>
     <string name="dl_engine_storage_no_all_files">存储权限：「所有文件访问」未授权，现在只能下到应用私有目录（Android 11+ 的文件管理器也看不到那里）</string>
     <string name="dl_engine_storage_no_perm">存储权限：还没授予存储权限，现在只能下到应用私有目录</string>
