@@ -539,6 +539,8 @@ object DownloadSaver {
             "webp" -> "image/webp"
             "bmp" -> "image/bmp"
             "txt", "md", "log" -> "text/plain"
+            // 字幕文件：按文本入库，文件管理器按类型筛选时能直接看到 .srt
+            "srt", "vtt", "ass" -> "text/plain"
             else -> "application/octet-stream"
         }
     }

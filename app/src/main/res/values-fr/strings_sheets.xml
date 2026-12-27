@@ -79,6 +79,12 @@
     <string name="sh_image_index">Image %1$d</string>
     <string name="sh_download_this_image">Télécharger cette image</string>
     <string name="sh_download_all_count">Tout télécharger (%1$d éléments)</string>
+    <string name="sh_download_best_video">Télécharger la meilleure qualité</string>
+    <string name="sh_download_video">Télécharger la vidéo</string>
+    <string name="sh_motion_choice_title">C\'est une photo animée</string>
+    <string name="sh_motion_choice_message">Cette image contient un court clip vidéo. L\'enregistrer comme photo animée (.jpg, appui long dans la galerie pour la lire) ou la convertir en MP4 lisible partout ?</string>
+    <string name="sh_motion_choice_photo">Télécharger la photo animée</string>
+    <string name="sh_motion_choice_video">Convertir en vidéo</string>
     <string name="sh_total_items">%1$d éléments</string>
     <string name="sh_expand">Développer</string>
     <string name="sh_copy_caption">Copier la légende</string>
@@ -117,4 +123,10 @@
     <string name="sh_download_start_hint">Après le démarrage, suivez la progression sur la page « Téléchargements »</string>
     <string name="sh_start_download">Démarrer le téléchargement</string>
     <string name="sh_close">Fermer</string>
+    <!-- Sous-titres Bilibili -->
+    <string name="sh_download_subtitle">Télécharger les sous-titres</string>
+    <string name="sh_subtitle_choice_title">Choisir la langue des sous-titres</string>
+    <string name="sh_subtitle_empty">Ce sous-titre ne contient rien</string>
+    <string name="sh_subtitle_saved">Sous-titres enregistrés : %1$s</string>
+    <string name="sh_subtitle_failed">Échec de l\'enregistrement des sous-titres</string>
 </resources>

@@ -79,6 +79,12 @@
     <string name="sh_image_index">%1$d 枚目の画像</string>
     <string name="sh_download_this_image">この画像をダウンロード</string>
     <string name="sh_download_all_count">すべてダウンロード（%1$d 件）</string>
+    <string name="sh_download_best_video">最高画質をダウンロード</string>
+    <string name="sh_download_video">動画をダウンロード</string>
+    <string name="sh_motion_choice_title">動く写真です</string>
+    <string name="sh_motion_choice_message">この画像には短い動画が含まれています。動く写真（.jpg、ギャラリーで長押し再生）として保存しますか、それとも MP4 に変換しますか？</string>
+    <string name="sh_motion_choice_photo">動く写真をダウンロード</string>
+    <string name="sh_motion_choice_video">動画に変換</string>
     <string name="sh_total_items">全 %1$d 件</string>
     <string name="sh_expand">展開</string>
     <string name="sh_copy_caption">キャプションをコピー</string>
@@ -117,4 +123,10 @@
     <string name="sh_download_start_hint">ダウンロード開始後、「ダウンロード」ページで保存の進捗を確認できます</string>
     <string name="sh_start_download">ダウンロード開始</string>
     <string name="sh_close">閉じる</string>
+    <!-- Bilibili 字幕 -->
+    <string name="sh_download_subtitle">字幕をダウンロード</string>
+    <string name="sh_subtitle_choice_title">字幕の言語を選択</string>
+    <string name="sh_subtitle_empty">この字幕には内容がありません</string>
+    <string name="sh_subtitle_saved">字幕を保存しました：%1$s</string>
+    <string name="sh_subtitle_failed">字幕の保存に失敗しました</string>
 </resources>

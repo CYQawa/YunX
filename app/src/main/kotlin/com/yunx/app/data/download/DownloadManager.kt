@@ -873,6 +873,32 @@ class DownloadManager(
     }
 
     /**
+     * 保存本地生成的小文本文件（如 B 站字幕转出的 SRT）到下载目录，返回落盘路径；失败返回 null。
+     *
+     * ★ 字幕不是网络直链，不能走 [enqueue]（那会把原始 JSON 原样存下来、也不会有 SRT 转换）：
+     *   这里复用与普通下载一致的 [DownloadSaver] 与 [saveDirProvider]，保存目录和重名策略
+     *   才和用户预期一致（自定义目录 / 系统 Download 目录）。
+     */
+    suspend fun saveGeneratedText(fileName: String, content: String): String? =
+        withContext(Dispatchers.IO) {
+            val tmp = File(context.cacheDir, "generated_${System.nanoTime()}.txt")
+            try {
+                tmp.writeText(content)
+                DownloadSaver.save(context, fileName, tmp, saveDirProvider())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DiagnosticLog.warn(
+                    DiagnosticLog.DOWNLOAD, "save_generated_failed",
+                    "保存生成文本失败：$fileName ${e.message}"
+                )
+                null
+            } finally {
+                tmp.delete()
+            }
+        }
+
+    /**
      * 是否把任务交给 Gopeed 引擎：设置里选了引擎 + 引擎已导入；GitHub 走镜像回退（引擎不支持），
      * **需要本地后处理的任务**（DASH 合轨、动图合成、抽取音轨 —— 引擎都没有这些能力）也始终用内置下载器。
      */
@@ -1499,6 +1525,15 @@ class DownloadManager(
     }
 
     /**
+     * 「再试一次也是同一个结果」的失败：不参与 [runTaskWithRetry] 的自动重试。
+     *
+     * 典型场景是 DASH 合轨失败：两轨都已经下完（4K 轨道几十上百 MB），合轨失败是确定性的
+     * （编码不受支持 / 轨道不配套），重试只会把整个文件重下一遍 —— 用户看到的就是
+     * 「下完了、进度归零、又开始下」。所以这类错误直接落成失败任务，把原因写清楚。
+     */
+    private class NonRetryableDownloadException(message: String) : Exception(message)
+
+    /**
      * 执行任务并支持失败自动重试（断点续传，part 文件保留）。
      * 同时负责「最大同时下载任务数」并发许可的获取/释放。
      */
@@ -1515,6 +1550,9 @@ class DownloadManager(
                     runTask(id, headers)
                     return
                 } catch (e: CancellationException) {
+                    throw e
+                } catch (e: NonRetryableDownloadException) {
+                    Log.d(TAG, "runTaskWithRetry: id=$id 不重试（确定性失败）：${e.message}")
                     throw e
                 } catch (e: Exception) {
                     attempts++
@@ -2324,7 +2362,9 @@ class DownloadManager(
                 DashMuxer.mux(videoFile, audioFile, mergedFile) { reportDashMergeProgress(it) }
             }
             if (!muxOk) {
-                throw IllegalStateException(AppStrings.get(R.string.ed_dash_mux_failed))
+                // 两轨都已下完，合轨失败是确定性的（编码/mime 不受支持、轨道不配套），
+                // 重试等于整个文件重下一遍，直接落失败并保留原因
+                throw NonRetryableDownloadException(AppStrings.get(R.string.ed_dash_mux_failed))
             }
             // Android 9- 保存前检查存储权限（动态申请，授权后继续；无权限则报错提示）
             if (!storagePermissionProvider()) {

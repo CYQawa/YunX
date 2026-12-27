@@ -53,6 +53,7 @@
     <!-- 媒体清晰度 / 质量标签 -->
     <string name="em_quality_original">原图</string>
     <string name="em_quality_motion">动图</string>
+    <string name="em_quality_music">音乐</string>
     <string name="em_quality_dash">%1$s（分轨，下载后合轨）</string>
     <string name="em_quality_number">画质 %1$d</string>
 
@@ -223,4 +224,5 @@
     <string name="em_log_logcat_unavailable">（读取日志失败：本机 logcat 不可用）\n</string>
     <string name="em_log_no_output">（无输出）\n</string>
     <string name="em_log_share_title">分享日志</string>
+    <string name="em_what_bili_subtitle">B站字幕</string>
 </resources>

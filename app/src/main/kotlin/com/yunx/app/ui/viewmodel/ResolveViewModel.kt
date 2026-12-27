@@ -77,11 +77,14 @@ import com.yunx.app.data.network.XunleiKouling
 import com.yunx.app.data.network.model.DownloadLink
 import com.yunx.app.data.network.model.ShareFile
 import com.yunx.app.data.network.model.ShareSession
+import com.yunx.app.data.network.video.BilibiliSubtitles
+import com.yunx.app.data.network.video.VideoHttp
 import com.yunx.app.data.network.video.VideoLinkParser
 import com.yunx.app.data.network.video.VideoMedia
 import com.yunx.app.data.network.video.VideoMediaKind
 import com.yunx.app.data.network.video.VideoParseException
 import com.yunx.app.data.network.video.VideoParseResult
+import com.yunx.app.data.network.video.VideoSubtitle
 import com.yunx.app.data.network.video.userMessage
 import com.yunx.app.data.update.UpdateChecker
 import com.yunx.app.data.repository.BaiduAccountRepository
@@ -1197,6 +1200,51 @@ class ResolveViewModel(
     }
 
     /**
+     * 「下载最清晰的视频」：取第一条 VIDEO。
+     *
+     * 解析器给出的多档直链是**按清晰度从高到低**排的（抖音：1080P → 720P → 540P；
+     * B 站：按 quality 标签），所以「第一条」就是默认档 —— 用户不挑清晰度时走的就是它。
+     * 单档结果也走这里（文案变「下载视频」），保证新旧结果都有明确的主按钮。
+     */
+    fun downloadBestVideoMedia() {
+        val result = (uiState as? ResolveUiState.Video)?.result ?: return
+        val best = result.medias.firstOrNull { it.kind == VideoMediaKind.VIDEO } ?: return
+        downloadVideoMedia(best)
+    }
+
+    /**
+     * 动图的「转成视频」：只下动图那一路 mp4，不做实况照片合成。
+     *
+     * 与 [downloadVideoMedia] 的区别只在「下哪条 URL、产物是什么」：
+     * 前者带 `motionUrl` 走 MotionPhotoWriter 合成一张 .jpg；这里直接把 `motionUrl` 当普通视频入队，
+     * 产物是能直接播放/投稿的 .mp4。没有动图资源时退回静帧，避免按钮点了没反应。
+     */
+    fun downloadMotionAsVideo(media: VideoMedia) {
+        val result = (uiState as? ResolveUiState.Video)?.result ?: return
+        if (media.motionUrl.isBlank()) {
+            downloadVideoMedia(media)
+            return
+        }
+        viewModelScope.launch {
+            val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
+            val base = DownloadPathPolicy.sanitizeName(result.title).take(40).ifBlank { "douyin" }
+            try {
+                downloadManager.enqueue(
+                    url = media.motionUrl,
+                    fileName = "${base}_${index}_动图.mp4",
+                    headers = media.headers,
+                    platform = DownloadPlatform.VIDEO
+                )
+                downloadStarted = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                downloadError = AppStrings.get(R.string.rs_add_download_failed)
+            }
+        }
+    }
+
+    /**
      * 批量下载一组媒体。
      *
      * @param 是否建文件夹由设置「批量下载新建文件夹」决定（默认开）：开着时多张按 `作品标题/`
@@ -1314,6 +1362,48 @@ class ResolveViewModel(
             ?: title.ifBlank { "video" }.take(40)
         val unique = if (index > 1) "${base}_$index" else base
         return "${DownloadPathPolicy.sanitizeName(unique).take(60)}_音频.m4a"
+    }
+
+    /**
+     * 下载 B 站字幕：取字幕 JSON → 转成 SRT → 存到下载目录。
+     *
+     * ★ 字幕页给的是 JSON，不是能直接下载的视频直链：下载器拿到 `.json` 没用，
+     *   这里先拉 `subtitle_url`，转成播放器通用的 SRT 文本再落盘。
+     * ★ 文件名沿用视频主干 + `_语言.srt`，同一作品的多语言字幕互不覆盖。
+     */
+    fun downloadVideoSubtitle(media: VideoMedia, subtitle: VideoSubtitle) {
+        val result = (uiState as? ResolveUiState.Video)?.result ?: return
+        if (media.kind != VideoMediaKind.VIDEO || subtitle.url.isBlank()) return
+        val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
+        val base = media.fileName.substringBeforeLast('.').takeIf { it.isNotBlank() }
+            ?: result.title.ifBlank { "video" }.take(40)
+        val unique = if (index > 1) "${base}_$index" else base
+        val language = DownloadPathPolicy.sanitizeName(subtitle.language.ifBlank { "subtitle" })
+        val fileName = "${DownloadPathPolicy.sanitizeName(unique).take(60)}_$language.srt"
+        viewModelScope.launch {
+            try {
+                val json = VideoHttp.getText(
+                    url = subtitle.url,
+                    headers = media.headers,
+                    what = AppStrings.get(R.string.em_what_bili_subtitle)
+                )
+                val cues = BilibiliSubtitles.parse(json)
+                if (cues.isEmpty()) {
+                    SnackbarController.show(AppStrings.get(R.string.sh_subtitle_empty))
+                    return@launch
+                }
+                val saved = downloadManager.saveGeneratedText(fileName, BilibiliSubtitles.toSrt(cues))
+                if (saved != null) {
+                    SnackbarController.show(AppStrings.get(R.string.sh_subtitle_saved, saved))
+                } else {
+                    SnackbarController.show(AppStrings.get(R.string.sh_subtitle_failed))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SnackbarController.show(AppStrings.get(R.string.sh_subtitle_failed))
+            }
+        }
     }
 
     /** 视频媒体文件名的兜底：`标题_序号.扩展名`（扩展名按媒体类型推断） */

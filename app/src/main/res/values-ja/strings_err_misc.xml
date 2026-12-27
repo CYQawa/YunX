@@ -52,6 +52,7 @@
     <!-- メディア画質ラベル -->
     <string name="em_quality_original">原画</string>
     <string name="em_quality_motion">モーション画像</string>
+    <string name="em_quality_music">音楽</string>
     <string name="em_quality_dash">%1$s（分離トラック、ダウンロード後に結合）</string>
     <string name="em_quality_number">画質 %1$d</string>
 
@@ -222,4 +223,5 @@
     <string name="em_log_logcat_unavailable">（ログの読み取りに失敗：本機の logcat が使用できません）\n</string>
     <string name="em_log_no_output">（出力なし）\n</string>
     <string name="em_log_share_title">ログを共有</string>
+    <string name="em_what_bili_subtitle">Bilibili 字幕</string>
 </resources>

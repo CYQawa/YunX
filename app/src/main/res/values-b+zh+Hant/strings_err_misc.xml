@@ -52,6 +52,7 @@
     <!-- 媒體清晰度 / 品質標籤 -->
     <string name="em_quality_original">原圖</string>
     <string name="em_quality_motion">動圖</string>
+    <string name="em_quality_music">音樂</string>
     <string name="em_quality_dash">%1$s（分軌，下載後合軌）</string>
     <string name="em_quality_number">畫質 %1$d</string>
 
@@ -222,4 +223,5 @@
     <string name="em_log_logcat_unavailable">（讀取日誌失敗：本機 logcat 無法使用）\n</string>
     <string name="em_log_no_output">（無輸出）\n</string>
     <string name="em_log_share_title">分享日誌</string>
+    <string name="em_what_bili_subtitle">B站字幕</string>
 </resources>

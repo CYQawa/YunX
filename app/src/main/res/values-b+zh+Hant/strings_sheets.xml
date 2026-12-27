@@ -79,6 +79,12 @@
     <string name="sh_image_index">第 %1$d 張圖片</string>
     <string name="sh_download_this_image">下載這一張</string>
     <string name="sh_download_all_count">全部下載（%1$d 項）</string>
+    <string name="sh_download_best_video">下載最清晰的影片</string>
+    <string name="sh_download_video">下載影片</string>
+    <string name="sh_motion_choice_title">這是動圖（實況照片）</string>
+    <string name="sh_motion_choice_message">這張圖自帶一段動態畫面。要下載會動的實況照片（.jpg，相簿裡可長按播放），還是轉成能直接播放的 MP4？</string>
+    <string name="sh_motion_choice_photo">下載動圖</string>
+    <string name="sh_motion_choice_video">轉成影片</string>
     <string name="sh_total_items">共 %1$d 項</string>
     <string name="sh_expand">展開</string>
     <string name="sh_copy_caption">複製文案</string>
@@ -117,4 +123,10 @@
     <string name="sh_download_start_hint">開始下載後，可在「下載」頁檢視儲存進度</string>
     <string name="sh_start_download">開始下載</string>
     <string name="sh_close">關閉</string>
+    <!-- B 站字幕 -->
+    <string name="sh_download_subtitle">下載字幕</string>
+    <string name="sh_subtitle_choice_title">選擇字幕語言</string>
+    <string name="sh_subtitle_empty">這條字幕沒有內容</string>
+    <string name="sh_subtitle_saved">字幕已儲存：%1$s</string>
+    <string name="sh_subtitle_failed">字幕儲存失敗</string>
 </resources>

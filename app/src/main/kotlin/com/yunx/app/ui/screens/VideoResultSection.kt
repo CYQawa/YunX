@@ -55,7 +55,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,6 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +93,7 @@ import coil3.request.ImageRequest
 import com.yunx.app.data.network.video.VideoMedia
 import com.yunx.app.data.network.video.VideoMediaKind
 import com.yunx.app.data.network.video.VideoParseResult
+import com.yunx.app.data.network.video.VideoSubtitle
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.ui.items.MultiSelectAction
@@ -130,8 +134,14 @@ fun VideoResultSection(
     onDownloadMedia: (VideoMedia) -> Unit,
     /** 「仅下载音频」：产物是 `.m4a`，对视频行才显示入口 */
     onDownloadAudio: (VideoMedia) -> Unit,
+    /** 「下载字幕」：B 站视频带字幕时，在该行显示入口 */
+    onDownloadSubtitle: (VideoMedia, VideoSubtitle) -> Unit,
     onDownloadAll: () -> Unit,
     onDownloadSelected: (List<VideoMedia>) -> Unit,
+    /** 「下载最清晰的视频」：多档清晰度时取列表第一条（解析器已按清晰度从高到低排好） */
+    onDownloadBest: () -> Unit,
+    /** 动图二选一里的「转成视频」：只下动图那一路 mp4，不做实况照片合成 */
+    onDownloadMotionAsVideo: (VideoMedia) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -139,8 +149,21 @@ fun VideoResultSection(
     val images = remember(result) {
         result.medias.filter { it.kind == VideoMediaKind.IMAGE && it.url.isNotBlank() }
     }
-    // 全是图片 = 图片笔记，走网格；只要含视频/音频就仍按行展示（清晰度/大小得用文字说明）
-    val isImageNote = images.isNotEmpty() && result.medias.none { it.kind != VideoMediaKind.IMAGE }
+    // 只有「图片 + 配乐」也算图片笔记：配乐是附加资源，不该把网格布局挤成列表
+    val isImageNote = images.isNotEmpty() &&
+        result.medias.none { it.kind == VideoMediaKind.VIDEO }
+    // 多档清晰度（同一条视频有 1080P/720P/540P 几条）：底部主按钮要变成「下载最清晰的视频」
+    val videoMedias = remember(result) { result.medias.filter { it.kind == VideoMediaKind.VIDEO } }
+    val hasQualityChoices = videoMedias.size > 1
+
+    // 动图作品点下载时先问一句：下「会动的实况照片」还是「转成 MP4」。
+    // 用 media 而非下标做状态：切换结果、翻页都不会串项。
+    var motionChoice by remember(result) { mutableStateOf<VideoMedia?>(null) }
+    // 字幕语言选择：同一个视频可能有多条字幕（CC / 翻译 / AI），按语言选一条再下载
+    var subtitleChoice by remember(result) { mutableStateOf<VideoMedia?>(null) }
+    val requestDownload: (VideoMedia) -> Unit = { media ->
+        if (media.motionUrl.isNotBlank()) motionChoice = media else onDownloadMedia(media)
+    }
 
     // 图集展示方式：主题与外观里的开关（默认连续滚动）。直接读本地设置，从设置页返回后重新组合即生效。
     val appContext = LocalContext.current
@@ -191,7 +214,7 @@ fun VideoResultSection(
                         infiniteScroll = infiniteScroll,
                         selectionMode = selectionMode,
                         selectedUrls = selectedUrls,
-                        onOpenImage = { clicked -> openMediaPreview(result, images, clicked, onDownloadMedia) },
+                        onOpenImage = { clicked -> openMediaPreview(result, images, clicked, requestDownload) },
                         onToggleSelect = { media ->
                             selectedUrls = if (media.url in selectedUrls) {
                                 selectedUrls - media.url
@@ -203,7 +226,10 @@ fun VideoResultSection(
                             selectionMode = true
                             selectedUrls = selectedUrls + media.url
                         },
-                        onDownloadImage = onDownloadMedia,
+                        onDownloadImage = requestDownload,
+                        // 图文作品的配乐：网格里只放图片，音乐单独一条挂在网格下面
+                        audio = result.medias.filter { it.kind == VideoMediaKind.AUDIO },
+                        onDownloadAudio = onDownloadAudio,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -234,18 +260,47 @@ fun VideoResultSection(
                                 index = index,
                                 count = result.medias.size,
                                 media = media,
-                                onDownload = { onDownloadMedia(media) },
+                                onDownload = { requestDownload(media) },
                                 onDownloadAudio = { onDownloadAudio(media) },
+                                // 只有一条字幕就直接下，多条才弹选择框（多数视频只有一条，少一次点击）
+                                onDownloadSubtitle = {
+                                    val subtitles = media.subtitles
+                                    if (subtitles.size == 1) {
+                                        onDownloadSubtitle(media, subtitles[0])
+                                    } else {
+                                        subtitleChoice = media
+                                    }
+                                },
                                 // 预览：入口直接交给全局预览页（与当前页面无关的一次性动作，不用层层传回调）
-                                onPreview = { openMediaPreview(result, listOf(media), media, onDownloadMedia) }
+                                onPreview = { openMediaPreview(result, listOf(media), media, requestDownload) }
                             )
+                        }
+
+                        // 「全部下载」放回列表末尾（用次要样式）：多档清晰度时主按钮已经是
+                        // 「下载最清晰的视频」，再把「全部下载」摆在底部抢眼位置就成了两个并列主操作。
+                        if (result.medias.size > 1) {
+                            item(key = "download_all_secondary") {
+                                SecondaryDownloadAllRow(
+                                    count = result.medias.size,
+                                    onDownloadAll = onDownloadAll
+                                )
+                            }
                         }
                     }
                 }
 
-                // 多选时不显示「全部下载」：底部让位给 MultiSelectBar 的「下载所选」
+                // 多选时不显示底部操作条：底部让位给 MultiSelectBar 的「下载所选」
                 if (!selectionMode) {
-                    DownloadAllBar(result = result, onDownloadAll = onDownloadAll)
+                    // 图片笔记 / 纯音频结果保持原样（一条「全部下载」）；
+                    // 视频结果换成主推「下载最清晰的视频」。
+                    if (videoMedias.isEmpty()) {
+                        DownloadAllBar(result = result, onDownloadAll = onDownloadAll)
+                    } else {
+                        DownloadBestBar(
+                            multipleQualities = hasQualityChoices,
+                            onDownloadBest = onDownloadBest
+                        )
+                    }
                 }
             }
 
@@ -266,6 +321,54 @@ fun VideoResultSection(
                 )
             }
         }
+    }
+
+    // 动图二选一：确认下「会动的实况照片」，取消走「转成 MP4」。
+    // 不做三按钮：动图作品只有这两种有意义的产物（原图静帧随时可从网格里点）。
+    motionChoice?.let { media ->
+        AlertDialog(
+            onDismissRequest = { motionChoice = null },
+            title = { Text(stringResource(R.string.sh_motion_choice_title)) },
+            text = { Text(stringResource(R.string.sh_motion_choice_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    motionChoice = null
+                    onDownloadMedia(media)
+                }) { Text(stringResource(R.string.sh_motion_choice_photo)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    motionChoice = null
+                    onDownloadMotionAsVideo(media)
+                }) { Text(stringResource(R.string.sh_motion_choice_video)) }
+            }
+        )
+    }
+
+    // 多条字幕时选语言：一个按钮一行，避免长语言名在 Chip 里被截断
+    subtitleChoice?.let { media ->
+        AlertDialog(
+            onDismissRequest = { subtitleChoice = null },
+            title = { Text(stringResource(R.string.sh_subtitle_choice_title)) },
+            text = {
+                Column {
+                    media.subtitles.forEach { subtitle ->
+                        TextButton(onClick = {
+                            subtitleChoice = null
+                            onDownloadSubtitle(media, subtitle)
+                        }) {
+                            Text(subtitle.label.ifBlank { subtitle.language })
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { subtitleChoice = null }) {
+                    Text(stringResource(R.string.sh_cancel))
+                }
+            }
+        )
     }
 }
 
@@ -363,6 +466,8 @@ private fun ImageNoteContent(
     onToggleSelect: (VideoMedia) -> Unit,
     onEnterSelection: (VideoMedia) -> Unit,
     onDownloadImage: (VideoMedia) -> Unit,
+    audio: List<VideoMedia> = emptyList(),
+    onDownloadAudio: (VideoMedia) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pageSize = if (infiniteScroll) images.size.coerceAtLeast(1) else IMAGE_PAGE_SIZE
@@ -418,6 +523,42 @@ private fun ImageNoteContent(
                 )
             }
         }
+        // 图文作品的配乐：网格里只放图片，配乐单独一条挂在下面，下载入口不会丢
+        audio.forEach { media ->
+            MusicGroupRow(media = media, onDownload = { onDownloadAudio(media) })
+        }
+    }
+}
+
+/** 图文作品底部的配乐行：音符图标 + 「音乐」+ 大小 + 下载 */
+@Composable
+private fun MusicGroupRow(media: VideoMedia, onDownload: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        ListItem(
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            headlineContent = { Text(stringResource(R.string.sh_media_audio)) },
+            supportingContent = if (media.size > 0) {
+                { Text(formatSize(media.size)) }
+            } else {
+                null
+            },
+            trailingContent = {
+                TextButton(onClick = onDownload) { Text(stringResource(R.string.sh_download)) }
+            }
+        )
     }
 }
 
@@ -567,6 +708,57 @@ private fun DownloadAllBar(result: VideoParseResult, onDownloadAll: () -> Unit) 
     }
 }
 
+/**
+ * 底部主操作「下载最清晰的视频」。
+ *
+ * 多档清晰度（1080P/720P/540P 各一行）时这是用户唯一想要的默认动作：
+ * 以前底部是「全部下载（3 项）」，一点就下三份同样的视频，还把「挑清晰度」的重点挤没了。
+ */
+@Composable
+private fun DownloadBestBar(multipleQualities: Boolean, onDownloadBest: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Button(
+            onClick = onDownloadBest,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .height(48.dp)
+        ) {
+            Text(
+                stringResource(
+                    if (multipleQualities) R.string.sh_download_best_video else R.string.sh_download_video
+                )
+            )
+        }
+    }
+}
+
+/**
+ * 列表末尾的「全部下载」次要入口：描边按钮 + 小号图标，视觉上与媒体行区分开，
+ * 但仍在拇指自然落点的页面底部 —— 既不再抢主操作，也没有被藏进菜单。
+ */
+@Composable
+private fun SecondaryDownloadAllRow(count: Int, onDownloadAll: () -> Unit) {
+    OutlinedButton(
+        onClick = onDownloadAll,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .height(44.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Download,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.sh_download_all_count, count),
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+}
+
 /** 作品信息块：作者、发布时间、正文/文案（超长折叠，点击展开，可一键复制原文） */
 @Composable
 private fun VideoMetaBlock(result: VideoParseResult, modifier: Modifier = Modifier) {
@@ -676,6 +868,7 @@ private fun VideoMediaRow(
     media: VideoMedia,
     onDownload: () -> Unit,
     onDownloadAudio: () -> Unit,
+    onDownloadSubtitle: () -> Unit,
     onPreview: () -> Unit
 ) {
     val subtitle = buildList {
@@ -728,6 +921,17 @@ private fun VideoMediaRow(
                             Icon(
                                 imageVector = Icons.Outlined.MusicNote,
                                 contentDescription = stringResource(R.string.sh_download_audio_only),
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    // 下载字幕：只有拿到了字幕清单的 B 站视频才有这个入口
+                    if (media.kind == VideoMediaKind.VIDEO && media.subtitles.isNotEmpty()) {
+                        IconButton(onClick = onDownloadSubtitle, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = Icons.Outlined.Subtitles,
+                                contentDescription = stringResource(R.string.sh_download_subtitle),
                                 modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )

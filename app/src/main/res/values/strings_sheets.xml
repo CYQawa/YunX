@@ -80,6 +80,12 @@
     <string name="sh_image_index">第 %1$d 张图片</string>
     <string name="sh_download_this_image">下载这一张</string>
     <string name="sh_download_all_count">全部下载（%1$d 项）</string>
+    <string name="sh_download_best_video">下载最清晰的视频</string>
+    <string name="sh_download_video">下载视频</string>
+    <string name="sh_motion_choice_title">这是动图（实况照片）</string>
+    <string name="sh_motion_choice_message">这张图自带一段动态画面。要下载会动的实况照片（.jpg，相册里可长按播放），还是转成能直接播放的 MP4？</string>
+    <string name="sh_motion_choice_photo">下载动图</string>
+    <string name="sh_motion_choice_video">转成视频</string>
     <string name="sh_total_items">共 %1$d 项</string>
     <string name="sh_expand">展开</string>
     <string name="sh_copy_caption">复制文案</string>
@@ -118,4 +124,10 @@
     <string name="sh_download_start_hint">开始下载后，可在「下载」页查看保存进度</string>
     <string name="sh_start_download">开始下载</string>
     <string name="sh_close">关闭</string>
+    <!-- B 站字幕 -->
+    <string name="sh_download_subtitle">下载字幕</string>
+    <string name="sh_subtitle_choice_title">选择字幕语言</string>
+    <string name="sh_subtitle_empty">这条字幕没有内容</string>
+    <string name="sh_subtitle_saved">字幕已保存：%1$s</string>
+    <string name="sh_subtitle_failed">字幕保存失败</string>
 </resources>

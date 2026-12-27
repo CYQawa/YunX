@@ -394,9 +394,14 @@ fun ResolveScreen(
                     result = s.result,
                     onDownloadMedia = { viewModel.downloadVideoMedia(it) },
                     onDownloadAudio = { viewModel.downloadVideoAudio(it) },
+                    onDownloadSubtitle = { media, subtitle ->
+                        viewModel.downloadVideoSubtitle(media, subtitle)
+                    },
                     onDownloadAll = { viewModel.downloadAllVideoMedia() },
                     // 「下载所选」与「全部下载」走同一入口；是否建文件夹由设置里的开关决定
                     onDownloadSelected = { viewModel.downloadVideoMedias(it) },
+                    onDownloadBest = { viewModel.downloadBestVideoMedia() },
+                    onDownloadMotionAsVideo = { viewModel.downloadMotionAsVideo(it) },
                     onBack = { viewModel.backToInput() }
                 )
                 else -> ResolveInputContent(

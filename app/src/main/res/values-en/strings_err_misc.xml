@@ -52,6 +52,7 @@
     <!-- Media quality labels -->
     <string name="em_quality_original">Original</string>
     <string name="em_quality_motion">Motion image</string>
+    <string name="em_quality_music">Music</string>
     <string name="em_quality_dash">%1$s (separate tracks, merged after download)</string>
     <string name="em_quality_number">Quality %1$d</string>
 
@@ -222,4 +223,5 @@
     <string name="em_log_logcat_unavailable">(Failed to read logs: logcat unavailable on this device)\n</string>
     <string name="em_log_no_output">(no output)\n</string>
     <string name="em_log_share_title">Share logs</string>
+    <string name="em_what_bili_subtitle">Bilibili subtitle</string>
 </resources>
