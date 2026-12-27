@@ -149,6 +149,9 @@ fun AboutScreen(
             // ---------- 技术栈 ----------
             TechCard()
 
+            // ---------- 开源致谢 ----------
+            AcknowledgementsCard()
+
             // ---------- 免责声明 ----------
             DisclaimerCard()
 
@@ -415,6 +418,37 @@ private fun TechCard() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 开源致谢卡片：HLS（m3u8）下载的部分设计参考了开源项目 M3U8Quicker */
+@Composable
+private fun AcknowledgementsCard() {
+    SectionCard {
+        Row(verticalAlignment = Alignment.Top) {
+            CardIcon(Icons.Outlined.Code)
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.vm_about_acknowledgements_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.vm_about_acknowledgements_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 22.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.vm_about_acknowledgements_project),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

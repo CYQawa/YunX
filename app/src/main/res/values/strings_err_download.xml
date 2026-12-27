@@ -81,4 +81,18 @@
     <string name="ed_baidu_p2p_connect_failed">连接百度 P2P 节点失败（%1$s）</string>
     <string name="ed_baidu_p2p_response_incomplete">百度 P2P 响应数据不完整</string>
     <string name="ed_baidu_p2p_cdn_md5">CDN 分片 MD5 校验失败（offset=%1$d）</string>
+
+    <string name="ed_hls_drm_protected">该内容使用 DRM 保护，无法下载</string>
+    <string name="ed_hls_key_method_unsupported">不支持的 HLS 加密方式（%1$s）</string>
+    <string name="ed_hls_key_missing_uri">HLS 密钥地址缺失</string>
+    <string name="ed_hls_key_uri_invalid">HLS 密钥地址不是受支持的 HTTPS URL</string>
+    <string name="ed_hls_key_http_failed">HLS 密钥请求失败（HTTP %1$d）</string>
+    <string name="ed_hls_key_fetch_failed">HLS 密钥获取失败</string>
+    <string name="ed_hls_key_too_large">HLS 密钥响应超过大小限制</string>
+    <string name="ed_hls_key_length_invalid">HLS 密钥长度无效（%1$d 字节）</string>
+    <string name="ed_hls_iv_invalid">HLS 加密 IV 无效</string>
+    <string name="ed_hls_encrypted_map_needs_iv">加密的 fMP4 初始化段缺少显式 IV</string>
+    <string name="ed_hls_decrypt_failed">HLS 解密失败（密钥或 IV 不正确，或数据已损坏）</string>
+    <string name="ed_hls_range_ignored">服务器忽略了 HLS 分片的 Range 请求（返回 200），已拒绝写入</string>
+    <string name="ed_hls_range_mismatch">HLS 分片响应的字节范围与请求不一致</string>
 </resources>

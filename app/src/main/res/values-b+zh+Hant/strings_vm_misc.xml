@@ -132,6 +132,9 @@
     <string name="vm_about_features">功能特性</string>
     <string name="vm_about_tech_stack">技術棧</string>
     <string name="vm_about_disclaimer_title">免責聲明</string>
+    <string name="vm_about_acknowledgements_title">開源致謝</string>
+    <string name="vm_about_acknowledgements_body">HLS（m3u8）分片並發下載、加密分片解密與分片級斷點續傳的設計參考了開源專案 M3U8Quicker，特此致謝。</string>
+    <string name="vm_about_acknowledgements_project">M3U8Quicker · github.com/Liubsyy/M3U8Quicker</string>
     <string name="vm_about_disclaimer_body">本應用程式僅供個人學習與技術交流使用，請勿用於任何商業用途。下載內容版權歸原作者所有，請於下載後 24 小時內刪除。使用本應用程式產生的任何後果由使用者自行承擔。</string>
     <string name="vm_about_preview_onboarding_title">重新預覽歡迎介面</string>
     <string name="vm_about_preview_onboarding_desc">重新展示首次啟動引導頁</string>

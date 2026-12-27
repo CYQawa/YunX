@@ -132,6 +132,9 @@
     <string name="vm_about_features">Features</string>
     <string name="vm_about_tech_stack">Tech stack</string>
     <string name="vm_about_disclaimer_title">Disclaimer</string>
+    <string name="vm_about_acknowledgements_title">Open-source acknowledgements</string>
+    <string name="vm_about_acknowledgements_body">The design of HLS (m3u8) concurrent segment downloads, encrypted segment decryption and segment-level resumable downloads is based on ideas from the open-source project M3U8Quicker. Many thanks!</string>
+    <string name="vm_about_acknowledgements_project">M3U8Quicker · github.com/Liubsyy/M3U8Quicker</string>
     <string name="vm_about_disclaimer_body">This app is for personal learning and technical exchange only; do not use it for any commercial purpose. Downloaded content is copyrighted by its original authors; delete it within 24 hours of downloading. Users bear full responsibility for any consequences of using this app.</string>
     <string name="vm_about_preview_onboarding_title">Preview welcome screen</string>
     <string name="vm_about_preview_onboarding_desc">Show the first-launch guide again</string>

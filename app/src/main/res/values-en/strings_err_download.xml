@@ -81,4 +81,18 @@
     <string name="ed_baidu_p2p_connect_failed">Failed to connect to the Baidu P2P peer (%1$s)</string>
     <string name="ed_baidu_p2p_response_incomplete">The Baidu P2P response data is incomplete</string>
     <string name="ed_baidu_p2p_cdn_md5">CDN chunk MD5 check failed (offset=%1$d)</string>
+
+    <string name="ed_hls_drm_protected">This content is DRM-protected and cannot be downloaded</string>
+    <string name="ed_hls_key_method_unsupported">Unsupported HLS encryption method (%1$s)</string>
+    <string name="ed_hls_key_missing_uri">HLS key URI is missing</string>
+    <string name="ed_hls_key_uri_invalid">HLS key URI is not a supported HTTPS URL</string>
+    <string name="ed_hls_key_http_failed">HLS key request failed (HTTP %1$d)</string>
+    <string name="ed_hls_key_fetch_failed">Failed to fetch the HLS key</string>
+    <string name="ed_hls_key_too_large">HLS key response exceeds the size limit</string>
+    <string name="ed_hls_key_length_invalid">Invalid HLS key length (%1$d bytes)</string>
+    <string name="ed_hls_iv_invalid">Invalid HLS encryption IV</string>
+    <string name="ed_hls_encrypted_map_needs_iv">The encrypted fMP4 init segment is missing an explicit IV</string>
+    <string name="ed_hls_decrypt_failed">HLS decryption failed (wrong key or IV, or corrupted data)</string>
+    <string name="ed_hls_range_ignored">The server ignored the HLS segment Range request (HTTP 200); refusing to write it</string>
+    <string name="ed_hls_range_mismatch">The HLS segment response range does not match the request</string>
 </resources>
